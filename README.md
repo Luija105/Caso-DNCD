@@ -208,7 +208,25 @@ Luego abrir `https://localhost:7030` en el navegador.
 
 ### VS Code
 
-En *Ejecutar y depurar*, elegir **"Blazor Consulta Integrada"** (definida en `.vscode/launch.json`).
+1. Abrir la vista **Ejecutar y depurar** (icono ▶ con el insecto, o `Ctrl+Shift+D`).
+2. En el desplegable de arriba elegir **"Blazor Consulta Integrada"** y presionar ▶ (o **F5**).
+3. Se abre `https://localhost:7030` en el navegador.
+
+> ⚠️ **Ojo con la configuración elegida.** `.vscode/launch.json` tiene varias:
+>
+> | Configuración | Qué abre |
+> |---|---|
+> | **Blazor Consulta Integrada** | ✅ La app del trabajo final |
+> | API DNCD | Nuestra API (Swagger en `/swagger`) |
+> | WinForms DNCD | El programa de escritorio viejo del segundo parcial |
+> | API + WinForms DNCD | La API y el programa de escritorio viejo, **no la app Blazor** |
+>
+> Si al presionar F5 se abre una ventana de escritorio o Swagger en lugar de la página de
+> consulta, la configuración elegida no es la correcta. La elegida aparece también en la barra
+> inferior azul de VS Code.
+
+Para ver datos de nuestra propia API mientras se prueba, ejecutar primero **"API DNCD"** y
+después **"Blazor Consulta Integrada"** (ver [8.1](#81-probar-sin-las-api-de-los-otros-grupos)).
 
 ### Uso
 
@@ -372,6 +390,20 @@ dotnet run --project ApiDncdCaso --launch-profile https
 Swagger queda en `https://localhost:7237/swagger`. El archivo `ApiDncdCaso/ApiDncdCaso.http`
 tiene solicitudes de prueba listas para Visual Studio o VS Code.
 
+### Datos de prueba verificados
+
+Con la base de datos de Supabase activa, nuestra API devuelve:
+
+| Cédula enviada | Resultado |
+|---|---|
+| `001-1234567-8` o `00112345678` | 200 · 1 registro: **EXP-2026-001**, Juan Pérez, "Investigación de Sustancias", Abierto |
+| `00199999999` (no existe) | 200 · `totalRegistros: 0`, `data: []` |
+| `123-45678-9` (9 dígitos) | 400 · formato inválido (una cédula tiene 11 dígitos) |
+| Sin `X-API-Key` | 401 |
+
+Las cédulas deben tener **11 dígitos**; si en la base de datos hay documentos guardados con otro
+formato, no se encontrarán.
+
 ---
 
 ## 8. Pruebas mínimas y evidencias
@@ -397,6 +429,48 @@ Cédulas de prueba acordadas con los otros grupos (completar):
 | `_____________` | ✔ | ✔ | ✔ | 1 |
 | `_____________` | ✔ | ✘ | ✘ | 2 |
 | `_____________` | ✘ | ✘ | ✘ | 3 |
+
+### 8.1 Probar sin las API de los otros grupos
+
+Mientras los grupos A, B y C no entreguen sus URL y claves, se puede comprobar que la app funciona
+conectando **temporalmente** una de las fuentes a nuestra propia API.
+
+1. Ejecutar nuestra API (en VS Code, configuración **"API DNCD"**, o con
+   `dotnet run --project ApiDncdCaso --launch-profile https`).
+2. Desde la carpeta `ConsultaIntegradaDncd`, apuntar la fuente "Judicial" a nuestra API:
+   ```powershell
+   dotnet user-secrets set "ApisExternas:Judicial:Nombre" "Casos DNCD (prueba temporal)"
+   ```
+   ```powershell
+   dotnet user-secrets set "ApisExternas:Judicial:BaseUrl" "https://localhost:7237"
+   ```
+   ```powershell
+   dotnet user-secrets set "ApisExternas:Judicial:Endpoint" "/api/casos"
+   ```
+   ```powershell
+   dotnet user-secrets set "ApisExternas:Judicial:ApiKey" "LA_CLAVE_DE_NUESTRA_API"
+   ```
+3. Ejecutar **"Blazor Consulta Integrada"** y consultar `001-1234567-8`.
+4. Resultado esperado (verificado el 27/11/2026):
+   - Resumen: 3 API consultadas · 1 con resultados · 0 sin registros · 2 con errores.
+   - Grupo A y Grupo B: error *"No se ha configurado la API Key de esta fuente"* (todavía no tienen datos).
+   - Grupo C: tabla con el expediente **EXP-2026-001** de Juan Pérez.
+   - **Ver detalle** abre la ventana con todos los campos del expediente; **Cerrar** la cierra.
+   - Con `00199999999`: *"La consulta fue exitosa, pero no existen registros para esta cédula."*
+   - Con `abc`: *"La cédula debe tener 11 dígitos"*, sin llamar a ninguna API.
+5. **Al terminar, borrar la configuración temporal** para no confundirla con la del grupo C real:
+   ```powershell
+   dotnet user-secrets remove "ApisExternas:Judicial:Nombre"
+   ```
+   ```powershell
+   dotnet user-secrets remove "ApisExternas:Judicial:BaseUrl"
+   ```
+   ```powershell
+   dotnet user-secrets remove "ApisExternas:Judicial:Endpoint"
+   ```
+   ```powershell
+   dotnet user-secrets remove "ApisExternas:Judicial:ApiKey"
+   ```
 
 ---
 
@@ -430,9 +504,35 @@ pruebas y recorrer estos archivos por su cuenta.
 | Una fuente da "404 – Endpoint no encontrado" | `Endpoint` mal escrito | Confirmar la ruta con el grupo dueño de la API |
 | Una fuente da "Sin registros" con una cédula que sí existe | La API espera la cédula con guiones (o sin ellos) | Cambiar `FormatoCedula` de esa fuente |
 | "Tiempo de espera agotado" | La API está lenta o dormida (servidores gratuitos tardan en despertar) | Repetir la consulta o subir `TimeoutSegundos` |
-| Windows dice *"An Application Control policy has blocked this file"* | Smart App Control de Windows bloquea la DLL recién compilada | Ejecutar desde Visual Studio, o desactivar Smart App Control en *Seguridad de Windows → Control de aplicaciones y navegador* (decisión de cada uno, afecta la seguridad del equipo) |
+| Windows dice *"An Application Control policy has blocked this file"* (o VS Code queda en *"Paused on exception"* con `FileLoadException`) | **Smart App Control** bloquea la DLL recién compilada porque no está firmada. **No es el certificado HTTPS.** Ver [10.1](#101-smart-app-control) | Ver [10.1](#101-smart-app-control) |
+| Firefox muestra *"Warning: Potential Security Risk"* en `https://localhost:7030` | Firefox no confía en el certificado de desarrollo de .NET | **Advanced → Accept the Risk and Continue**, o usar Edge/Chrome tras `dotnet dev-certs https --trust` |
+| Al presionar F5 se abre una ventana de escritorio o Swagger | Está elegida otra configuración de VS Code | Elegir **"Blazor Consulta Integrada"** (ver [sección 5](#vs-code)) |
 | Error de certificado HTTPS en local | Certificado de desarrollo no confiable | `dotnet dev-certs https --trust` |
 | La API del Grupo D responde 503 | No tiene `ApiKey` configurada | Ver [sección 7](#configurar-las-claves-de-nuestra-api) |
+
+### 10.1 Smart App Control
+
+Windows 11 puede traer activado **Smart App Control**, que solo deja ejecutar programas firmados
+por un editor de confianza o conocidos por Microsoft. Cada compilación de .NET genera una DLL nueva
+sin firmar, así que Windows **a veces** la bloquea (por eso puede funcionar un rato y luego no).
+
+**Cómo confirmarlo** (PowerShell):
+
+```powershell
+Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' | Select-Object VerifiedAndReputablePolicyState
+```
+
+`1` = activado, `2` = en evaluación, `0` = desactivado. El visor de eventos
+(*Microsoft-Windows-CodeIntegrity/Operational*) muestra el bloqueo con el mensaje
+*"did not meet the … signing level requirements"*.
+
+**Opciones:**
+
+| Opción | ¿Sirve? |
+|---|---|
+| Firmar la DLL con un certificado propio (autofirmado) | ❌ Smart App Control no lo acepta |
+| Desactivar Smart App Control en *Seguridad de Windows → Control de aplicaciones y navegador → Configuración de Smart App Control* | ✅ Lo resuelve. Windows **no permite reactivarlo** sin reinstalar o restablecer el sistema; Defender sigue protegiendo. Decisión de cada uno. |
+| Ejecutar desde otra PC (laboratorio, compañero) | ✅ Sin tocar la seguridad del equipo |
 
 ---
 
