@@ -1,127 +1,183 @@
 # Sistema de Consulta Integrada – Grupo D (Casos DNCD)
 
-Trabajo final de **Lenguaje de Programación**: aplicación web en **C# y Blazor** que, a partir de un
-número de cédula ficticio, consulta de forma simultánea las API REST de los otros tres grupos y
-presenta los resultados de forma organizada. Es un proyecto académico; no es un buró de crédito real
-y solo se usan datos ficticios.
+Trabajo final de **Lenguaje de Programación**: aplicación web en **C# y Blazor** que recibe un número
+de cédula ficticio, consulta al mismo tiempo las API REST de los otros tres grupos y presenta los
+resultados organizados por fuente.
 
-## Contenido de la solución (`CasoDNCD.sln`)
+> Proyecto académico. No es un buró de crédito real y solo se usan datos ficticios.
 
-| Proyecto | Tipo | Descripción |
+## Índice
+
+1. [Qué hay en este repositorio](#1-qué-hay-en-este-repositorio)
+2. [Requisitos previos](#2-requisitos-previos)
+3. [Puesta en marcha paso a paso](#3-puesta-en-marcha-paso-a-paso)
+4. [Configurar las API de los otros grupos](#4-configurar-las-api-de-los-otros-grupos)
+5. [Ejecutar la aplicación](#5-ejecutar-la-aplicación)
+6. [Cómo funciona por dentro](#6-cómo-funciona-por-dentro)
+7. [Nuestra API (Grupo D)](#7-nuestra-api-grupo-d)
+8. [Pruebas mínimas y evidencias](#8-pruebas-mínimas-y-evidencias)
+9. [Guía para la defensa individual](#9-guía-para-la-defensa-individual)
+10. [Problemas comunes](#10-problemas-comunes)
+11. [Reglas del equipo](#11-reglas-del-equipo)
+
+---
+
+## 1. Qué hay en este repositorio
+
+La solución `CasoDNCD.sln` contiene tres proyectos:
+
+| Proyecto | Tipo | Para qué sirve |
 |---|---|---|
 | `ConsultaIntegradaDncd` | Blazor Web App (Interactive Server, .NET 10) | **Entregable del trabajo final.** Consume las API de los grupos A, B y C. |
-| `ApiDncdCaso` | ASP.NET Core Web API (.NET 10) | API del Grupo D (segundo parcial): casos y expedientes DNCD. Los otros grupos la consumen. |
-| `MiAplicacionWinForms` | WinForms | Cliente de escritorio del segundo parcial (no forma parte del trabajo final). |
+| `ApiDncdCaso` | ASP.NET Core Web API (.NET 10) | Nuestra API del segundo parcial (casos y expedientes DNCD). Los otros grupos la consumen. |
+| `MiAplicacionWinForms` | WinForms | Cliente de escritorio del segundo parcial. **No forma parte del trabajo final** y no funciona con la API actual. |
 
-## Arquitectura de la aplicación Blazor
+Reparto de fuentes según el documento:
 
-Se usa **Blazor Server**: todo el código C# se ejecuta en el servidor, así que las API Keys nunca
-llegan al navegador (requisito de seguridad, sección 4 del documento).
+| Grupo | API | Información |
+|---|---|---|
+| A | Datos bancarios | Clientes ficticios, cuentas, tarjetas y consultas bancarias |
+| B | Fichas policiales | Fichas simuladas y consultas por documento o número de ficha |
+| C | Registros judiciales | Casos judiciales simulados asociados a ciudadanos |
+| **D (nosotros)** | Casos DNCD | Registros simulados de casos y expedientes |
 
+Nuestra aplicación consume **solo** las API de A, B y C.
+
+---
+
+## 2. Requisitos previos
+
+- **.NET 10 SDK**. Para comprobarlo:
+  ```powershell
+  dotnet --list-sdks
+  ```
+  Debe aparecer una versión `10.x`. Si no aparece, descárgalo de https://dotnet.microsoft.com/download.
+- **Visual Studio 2026** con la carga de trabajo *ASP.NET y desarrollo web*, o **VS Code** con la
+  extensión *C# Dev Kit*.
+- **Git**.
+- Las **URL, endpoints y API Keys** de los grupos A, B y C. Pídanlas al equipo; nunca van en el
+  repositorio (ver [Reglas del equipo](#11-reglas-del-equipo)).
+
+---
+
+## 3. Puesta en marcha paso a paso
+
+### 3.1 Clonar el repositorio
+
+```powershell
+git clone https://github.com/Luija105/Caso-DNCD.git
 ```
-Navegador ──SignalR──► Blazor Server (ConsultaIntegradaDncd)
-                         │
-                         ├─ Components/Pages/Home.razor          ← interfaz (RF-01, RF-04, RF-05, RF-07)
-                         ├─ Components/Shared/ResumenPanel.razor ← resumen general
-                         ├─ Components/Shared/ResultadoFuenteCard.razor ← resultados por fuente
-                         │
-                         ├─ Services/ConsultaIntegradaService.cs ← Task.WhenAll sobre las 3 API
-                         ├─ Services/ApiExternaService.cs        ← HttpClient, X-API-Key, errores, JSON
-                         ├─ Services/CedulaValidator.cs          ← validación de cédula
-                         ├─ Models/RespuestaApi.cs               ← contrato JSON acordado
-                         ├─ Models/ResultadoFuente.cs            ← resultado procesado + resumen
-                         └─ Configuration/ApiExternaOptions.cs   ← URL, endpoint, clave, timeout
-                                     │
-              ┌──────────────────────┼──────────────────────┐
-              ▼                      ▼                      ▼
-     API Grupo A (bancaria)  API Grupo B (policial)  API Grupo C (judicial)
+```powershell
+cd Caso-DNCD
 ```
 
-La lógica de consumo de API está separada de los componentes de la interfaz: los `.razor` solo llaman
-a `ConsultaIntegradaService`.
+El trabajo final está en la rama `trabajo-final-blazor` (hasta que se una a `main`):
 
-### Flujo de una consulta
+```powershell
+git switch trabajo-final-blazor
+```
 
-1. El usuario escribe la cédula. `CedulaValidator` exige 11 dígitos (con o sin guiones); si está vacía
-   o no es válida, se muestra el mensaje y **no se llama a ninguna API**.
-2. `ConsultaIntegradaService` inicia las tres consultas al mismo tiempo y espera con `Task.WhenAll`.
-3. `ApiExternaService`, para cada fuente:
-   - arma `GET {BaseUrl}{Endpoint}?cedula=00100000001`;
-   - agrega el encabezado `X-API-Key` con la clave de esa fuente;
-   - usa un `HttpClient` con nombre (`IHttpClientFactory`) con tiempo de espera propio;
-   - reintenta una vez ante fallos transitorios (error de conexión, 502, 503, 504);
-   - deserializa el JSON en `RespuestaApi` y lo convierte en `ResultadoFuente`.
-4. Cada fuente captura sus propios errores, así que si una API falla las otras siguen mostrando sus
-   resultados.
-5. La pantalla muestra el resumen (API consultadas, con resultados, sin registros, con errores, tiempo
-   total) y una tarjeta por fuente con su tabla de registros.
+### 3.2 Restaurar y compilar
 
-### Manejo de errores (RF-06)
+```powershell
+dotnet build CasoDNCD.sln
+```
 
-| Situación | Qué muestra la aplicación |
-|---|---|
-| Cédula vacía o con formato inválido | Mensaje de validación, no se consulta |
-| API no configurada / sin API Key | Error en esa fuente |
-| HTTP 400 | "Solicitud inválida" + mensaje de la API |
-| HTTP 401 / 403 | "API Key incorrecta o ausente" / "sin permiso" |
-| HTTP 404 con JSON | Sin registros (la API confirmó que la cédula no existe) |
-| HTTP 404 sin JSON | Error: endpoint incorrecto |
-| HTTP 5xx | Error interno del servidor de la API |
-| Tiempo de espera agotado | Error de timeout |
-| Sin conexión / DNS / servidor caído | Error de conexión |
-| JSON inválido o `success: false` | Error de contrato |
+Debe terminar con `0 Error(s)`. Los avisos `CS8618` vienen del proyecto WinForms y se pueden ignorar.
 
-Una fuente con error **nunca** se cuenta como "sin registros".
+### 3.3 Configurar las claves
 
-## API consumidas
+Sigan la [sección 4](#4-configurar-las-api-de-los-otros-grupos). Sin las claves, la aplicación
+arranca pero las tres fuentes aparecen con error: *"No se ha configurado la API Key de esta fuente"*.
 
-> Completar con los datos reales que entregue cada grupo (fase 2: intercambio de información).
+---
 
-| Clave | Grupo | Dominio | URL base | Endpoint | Parámetro |
-|---|---|---|---|---|---|
-| `Bancaria` | A | Datos bancarios | `https://URL-PUBLICA-GRUPO-A` | `/api/clientes` | `cedula` |
-| `Policial` | B | Fichas policiales | `https://URL-PUBLICA-GRUPO-B` | `/api/fichas` | `cedula` |
-| `Judicial` | C | Registros judiciales | `https://URL-PUBLICA-GRUPO-C` | `/api/casos` | `cedula` |
+## 4. Configurar las API de los otros grupos
 
-Todas las fuentes deben responder con el contrato acordado:
+La configuración está dividida en dos partes:
+
+| Qué | Dónde | ¿Se sube a GitHub? |
+|---|---|---|
+| URL, endpoint, parámetro, timeout | `ConsultaIntegradaDncd/appsettings.json` | Sí |
+| **API Keys** | *user-secrets* (en cada computadora) o variables de entorno (en el servidor) | **No, nunca** |
+
+### 4.1 URL y endpoints (`appsettings.json`)
+
+Abran `ConsultaIntegradaDncd/appsettings.json` y reemplacen los valores de ejemplo
+(`https://URL-PUBLICA-GRUPO-X`) con los datos reales que entregue cada grupo:
 
 ```json
-{
-  "success": true,
-  "cedula": "00100000001",
-  "totalRegistros": 1,
-  "data": [ { "id": 1, "descripcion": "Registro de ejemplo", "fecha": "2026-10-15", "estado": "Activo" } ]
+"Bancaria": {
+  "Nombre": "Datos bancarios",
+  "Grupo": "A",
+  "BaseUrl": "https://url-real-del-grupo-a",
+  "Endpoint": "/api/clientes",
+  "ParametroCedula": "cedula",
+  "FormatoCedula": "SinGuiones",
+  "HeaderApiKey": "X-API-Key",
+  "ApiKey": "",
+  "TimeoutSegundos": 10,
+  "Reintentos": 1
 }
 ```
 
-Los campos dentro de `data` pueden variar; la aplicación genera las columnas de la tabla
-automáticamente a partir de ellos.
+Qué significa cada campo:
 
-## Configuración (sin publicar las API Keys)
+| Campo | Descripción |
+|---|---|
+| `BaseUrl` | URL pública del servidor del grupo, con HTTPS y sin `/` al final. |
+| `Endpoint` | Ruta de consulta por cédula, por ejemplo `/api/clientes`. |
+| `ParametroCedula` | Nombre del parámetro en la URL. Normalmente `cedula`. |
+| `FormatoCedula` | `SinGuiones` envía `00100000001`; `ConGuiones` envía `001-0000000-1`. Usen el que espere esa API. |
+| `HeaderApiKey` | Encabezado donde va la clave. Normalmente `X-API-Key`. |
+| `ApiKey` | **Dejar vacío aquí.** Se configura con user-secrets. |
+| `TimeoutSegundos` | Tiempo máximo de espera antes de marcar la fuente como "tiempo agotado". |
+| `Reintentos` | Reintentos ante error de conexión, 502, 503 o 504. |
 
-Las URL y endpoints están en `ConsultaIntegradaDncd/appsettings.json` (sección `ApisExternas`).
-Las **API Keys no están en el repositorio**: se guardan con *user-secrets* en desarrollo o con
-variables de entorno en el servidor.
+La aplicación arma la URL así: `{BaseUrl}{Endpoint}?{ParametroCedula}={cedula}`.
+Ejemplo: `https://url-real-del-grupo-a/api/clientes?cedula=00100000001`.
 
-### 1. Ajustar URL y endpoints
+### 4.2 API Keys en desarrollo (user-secrets)
 
-Editar `ConsultaIntegradaDncd/appsettings.json` con la URL pública (HTTPS) y el endpoint de cada grupo.
-Si una API espera la cédula con guiones, poner `"FormatoCedula": "ConGuiones"`.
-
-### 2. Guardar las claves (desarrollo)
-
-Desde la carpeta `ConsultaIntegradaDncd`:
+Cada integrante lo hace **una vez en su propia computadora**, desde la carpeta del proyecto Blazor:
 
 ```powershell
+cd ConsultaIntegradaDncd
+```
+```powershell
 dotnet user-secrets set "ApisExternas:Bancaria:ApiKey" "CLAVE_DEL_GRUPO_A"
+```
+```powershell
 dotnet user-secrets set "ApisExternas:Policial:ApiKey" "CLAVE_DEL_GRUPO_B"
+```
+```powershell
 dotnet user-secrets set "ApisExternas:Judicial:ApiKey" "CLAVE_DEL_GRUPO_C"
 ```
 
-En Visual Studio también se puede usar clic derecho sobre el proyecto → **Administrar secretos de
-usuario**.
+Para comprobar lo que quedó guardado:
 
-### 3. En un servidor (variables de entorno)
+```powershell
+dotnet user-secrets list
+```
+
+En Visual Studio también se puede hacer con clic derecho sobre `ConsultaIntegradaDncd` →
+**Administrar secretos de usuario**, que abre un `secrets.json` con este formato:
+
+```json
+{
+  "ApisExternas:Bancaria:ApiKey": "CLAVE_DEL_GRUPO_A",
+  "ApisExternas:Policial:ApiKey": "CLAVE_DEL_GRUPO_B",
+  "ApisExternas:Judicial:ApiKey": "CLAVE_DEL_GRUPO_C"
+}
+```
+
+Los secretos se guardan fuera del repositorio, en
+`%APPDATA%\Microsoft\UserSecrets\<UserSecretsId>\secrets.json`, por eso no se suben a GitHub.
+
+### 4.3 API Keys en un servidor (variables de entorno)
+
+Si la aplicación se publica en un servidor, las claves se definen como variables de entorno
+(doble guion bajo `__` en lugar de `:`):
 
 ```
 ApisExternas__Bancaria__ApiKey=CLAVE_DEL_GRUPO_A
@@ -129,13 +185,18 @@ ApisExternas__Policial__ApiKey=CLAVE_DEL_GRUPO_B
 ApisExternas__Judicial__ApiKey=CLAVE_DEL_GRUPO_C
 ```
 
-## Ejecución
+Cualquier otro campo se puede sobrescribir igual, por ejemplo `ApisExternas__Bancaria__BaseUrl`.
+
+---
+
+## 5. Ejecutar la aplicación
 
 ### Visual Studio
 
 1. Abrir `CasoDNCD.sln`.
 2. Clic derecho en `ConsultaIntegradaDncd` → **Establecer como proyecto de inicio**.
-3. Configurar las claves (paso 2) y presionar **F5**. Se abre `https://localhost:7030`.
+3. Elegir el perfil `https` y presionar **F5**.
+4. Se abre `https://localhost:7030`.
 
 ### Línea de comandos
 
@@ -143,52 +204,249 @@ ApisExternas__Judicial__ApiKey=CLAVE_DEL_GRUPO_C
 dotnet run --project ConsultaIntegradaDncd --launch-profile https
 ```
 
+Luego abrir `https://localhost:7030` en el navegador.
+
 ### VS Code
 
-Usar la configuración **"Blazor Consulta Integrada"** de `.vscode/launch.json`.
+En *Ejecutar y depurar*, elegir **"Blazor Consulta Integrada"** (definida en `.vscode/launch.json`).
 
-## API del Grupo D (`ApiDncdCaso`)
+### Uso
 
-Endpoint que consumen los otros grupos:
+1. Escribir una cédula ficticia: `00100000001` o `001-0000000-1`.
+2. Presionar **Consultar**. Mientras se consulta aparece un indicador por cada fuente.
+3. Se muestra:
+   - **Resumen:** API consultadas, con resultados, sin registros, con errores y tiempo total.
+   - **Una tarjeta por fuente** (con un color por grupo) con su tabla de registros, el aviso de
+     "sin registros" o el mensaje de error.
+   - **Historial** de las consultas de la sesión, con un botón **Ver** para volver a cada resultado.
+
+---
+
+## 6. Cómo funciona por dentro
+
+Se usa **Blazor Server**: el código C# se ejecuta en el servidor y el navegador solo recibe el HTML,
+así que las API Keys nunca llegan al navegador (requisito de seguridad de la sección 4 del documento).
+
+```
+Navegador ──SignalR──► Blazor Server (ConsultaIntegradaDncd)
+                         │
+                         ├─ Components/Pages/Home.razor                 ← pantalla de consulta
+                         ├─ Components/Shared/ResumenPanel.razor        ← resumen general
+                         ├─ Components/Shared/ResultadoFuenteCard.razor ← resultados por fuente
+                         │
+                         ├─ Services/ConsultaIntegradaService.cs ← lanza las 3 consultas con Task.WhenAll
+                         ├─ Services/ApiExternaService.cs        ← HttpClient, X-API-Key, errores, JSON
+                         ├─ Services/CedulaValidator.cs          ← validación y formato de la cédula
+                         ├─ Models/RespuestaApi.cs               ← contrato JSON acordado
+                         ├─ Models/ResultadoFuente.cs            ← resultado procesado y resumen
+                         └─ Configuration/ApiExternaOptions.cs   ← URL, endpoint, clave, timeout
+                                     │
+              ┌──────────────────────┼──────────────────────┐
+              ▼                      ▼                      ▼
+     API Grupo A (bancaria)  API Grupo B (policial)  API Grupo C (judicial)
+```
+
+La lógica de consumo de API está separada de la interfaz: los componentes `.razor` solo llaman a
+`ConsultaIntegradaService`.
+
+### Flujo de una consulta
+
+1. `Home.razor` valida la cédula con `CedulaValidator`: debe tener 11 dígitos, con o sin guiones.
+   Si está vacía o es inválida, se muestra el mensaje y **no se llama a ninguna API**.
+2. `ConsultaIntegradaService` inicia las tres consultas a la vez y espera a que terminen con
+   `Task.WhenAll`. El tiempo total es aproximadamente el de la API más lenta, no la suma.
+3. `ApiExternaService`, para cada fuente:
+   1. arma la URL con la cédula;
+   2. agrega el encabezado `X-API-Key` con la clave de esa fuente;
+   3. envía la solicitud con un `HttpClient` creado por `IHttpClientFactory`, con su propio timeout;
+   4. reintenta ante fallos transitorios;
+   5. convierte el JSON en `RespuestaApi` y luego en `ResultadoFuente`.
+4. Cada fuente captura sus propios errores, así que si una API falla las otras siguen funcionando.
+
+### Contrato JSON que deben respetar las API
+
+```json
+{
+  "success": true,
+  "cedula": "00100000001",
+  "totalRegistros": 2,
+  "data": [
+    { "id": 1, "descripcion": "Registro de ejemplo", "fecha": "2026-10-15", "estado": "Activo" },
+    { "id": 2, "descripcion": "Segundo registro", "fecha": "2026-10-20", "estado": "Cerrado" }
+  ]
+}
+```
+
+Sin registros: `"totalRegistros": 0` y `"data": []`.
+
+Los campos dentro de `data` pueden ser distintos en cada grupo: la tabla genera sus columnas
+automáticamente a partir de ellos (`numeroExpediente` o `numero_expediente` se muestran como
+"Numero expediente").
+
+### Cómo se interpreta cada respuesta
+
+| Respuesta de la API | Qué muestra la aplicación |
+|---|---|
+| 200 con `success: true` y registros | Tabla con los registros |
+| 200 con `success: true` y `data: []` | "Sin registros" |
+| 200 con `success: false` | Error con el mensaje de la API |
+| 200 con JSON inválido | Error: no cumple el contrato |
+| 400 | Error: solicitud inválida |
+| 401 | Error: API Key incorrecta o ausente |
+| 403 | Error: la clave no tiene permiso |
+| 404 con JSON | "Sin registros" (la API confirmó que la cédula no existe) |
+| 404 sin JSON | Error: endpoint incorrecto |
+| 5xx | Error interno del servidor de la API |
+| Sin respuesta en el tiempo límite | Error: tiempo de espera agotado |
+| Servidor caído, DNS o URL incorrecta | Error de conexión |
+
+Una fuente con error **nunca** se cuenta como "sin registros", porque no confirmó nada.
+
+---
+
+## 7. Nuestra API (Grupo D)
+
+Esta es la API que entregamos a los grupos A, B y C.
+
+### Endpoint
 
 ```
 GET /api/casos?cedula=00100000001
-X-API-Key: <clave entregada por el Grupo D>
+X-API-Key: <clave que entregamos a los otros grupos>
 ```
 
-- Acepta la cédula con o sin guiones (y también números de expediente `EXP-AAAA-NNN`).
+- Acepta la cédula con o sin guiones, y también números de expediente `EXP-AAAA-NNN`.
 - Sin parámetro o con formato inválido → `400` con `success: false`.
 - Sin clave o con clave incorrecta → `401`.
 - Sin registros → `200` con `totalRegistros: 0` y `data: []`.
-- Documentación interactiva en `/swagger`.
+- Si el servidor no tiene `ApiKey` configurada → `503` (no responde datos sin protección).
+- Documentación interactiva en `/swagger` (botón **Authorize** para poner la clave).
 
-Las claves de la API también se configuran fuera del repositorio:
+Respuesta de ejemplo:
+
+```json
+{
+  "success": true,
+  "cedula": "00100000001",
+  "totalRegistros": 1,
+  "data": [
+    {
+      "id": 1,
+      "numeroExpediente": "EXP-2026-001",
+      "nombreCiudadano": "Nombre Ficticio",
+      "documentoIdentidad": "001-0000000-1",
+      "tipoCaso": "Ejemplo",
+      "descripcion": "Registro de ejemplo",
+      "fecha": "2026-10-15",
+      "estado": "Abierto"
+    }
+  ]
+}
+```
+
+### Configurar las claves de nuestra API
+
+Desde la carpeta `ApiDncdCaso`:
 
 ```powershell
 cd ApiDncdCaso
-dotnet user-secrets set "ApiKey" "CLAVE_QUE_SE_ENTREGA_A_LOS_GRUPOS"
+```
+```powershell
+dotnet user-secrets set "ApiKey" "CLAVE_QUE_ENTREGAMOS_A_LOS_GRUPOS"
+```
+```powershell
 dotnet user-secrets set "Supabase:Key" "CLAVE_DE_SUPABASE"
 ```
 
-En el servidor de despliegue: variables de entorno `ApiKey` y `Supabase__Key`. Si `ApiKey` no está
-configurada, la API responde `503` a todas las consultas (falla cerrada).
+En el servidor donde está publicada, usar las variables de entorno `ApiKey` y `Supabase__Key`.
 
-## Pruebas mínimas (sección 11)
+### Ejecutarla en local
+
+```powershell
+dotnet run --project ApiDncdCaso --launch-profile https
+```
+
+Swagger queda en `https://localhost:7237/swagger`. El archivo `ApiDncdCaso/ApiDncdCaso.http`
+tiene solicitudes de prueba listas para Visual Studio o VS Code.
+
+---
+
+## 8. Pruebas mínimas y evidencias
+
+Pruebas que pide el documento (sección 11). Guarden una captura de pantalla de cada una en la
+carpeta `docs/` como evidencia.
 
 | # | Prueba | Cómo reproducirla | Resultado esperado |
 |---|---|---|---|
-| 1 | Cédula con registros en las tres API | Cédula de prueba acordada entre los grupos | Tres tarjetas con registros |
-| 2 | Cédula con registros en una sola API | Cédula que solo existe en una fuente | Una con registros, dos "Sin registros" |
-| 3 | Cédula sin registros en ninguna API | Cédula ficticia inexistente | Tres "Sin registros" |
-| 4 | API no disponible | Cambiar `BaseUrl` de una fuente a `https://localhost:1` | Esa fuente con error de conexión; las demás funcionan |
-| 5 | API Key incorrecta | `dotnet user-secrets set "ApisExternas:Policial:ApiKey" "mala"` | Error HTTP 401 en esa fuente |
-| 6 | Cédula vacía o inválida | Dejar vacío o escribir `abc` | Mensaje de validación, no se consulta |
+| 1 | Cédula con registros en las tres API | Usar la cédula de prueba acordada entre los grupos | Tres tarjetas con registros |
+| 2 | Cédula con registros en una sola API | Cédula que solo existe en una fuente | Una con registros y dos "Sin registros" |
+| 3 | Cédula sin registros en ninguna API | Cédula ficticia que no exista | Tres "Sin registros" |
+| 4 | API no disponible | Cambiar el `BaseUrl` de una fuente a `https://localhost:1` | Esa fuente con error de conexión; las demás funcionan |
+| 5 | API Key incorrecta | `dotnet user-secrets set "ApisExternas:Policial:ApiKey" "clave-mala"` | Error HTTP 401 en esa fuente |
+| 6 | Cédula vacía o inválida | Dejar el campo vacío o escribir `abc` | Mensaje de validación; no se consulta |
 
-Agregar en la carpeta `docs/` las capturas de pantalla de cada prueba como evidencia.
+Después de las pruebas 4 y 5, **restauren** la URL y la clave correctas.
 
-## Mejoras opcionales incluidas
+Cédulas de prueba acordadas con los otros grupos (completar):
 
-- Historial de consultas de la sesión (con botón para volver a ver un resultado).
+| Cédula | Grupo A | Grupo B | Grupo C | Para la prueba |
+|---|---|---|---|---|
+| `_____________` | ✔ | ✔ | ✔ | 1 |
+| `_____________` | ✔ | ✘ | ✘ | 2 |
+| `_____________` | ✘ | ✘ | ✘ | 3 |
+
+---
+
+## 9. Guía para la defensa individual
+
+En la demostración el docente puede pedirle a cualquier integrante que explique estos puntos
+(sección 12.1). Aquí está dónde se encuentra cada uno en el código:
+
+| Pregunta del docente | Respuesta corta | Dónde está |
+|---|---|---|
+| ¿Cómo se consume una API con HttpClient? | Se crea el cliente con `IHttpClientFactory`, se arma un `HttpRequestMessage` GET y se envía con `SendAsync`. | `Services/ApiExternaService.cs`, método `ConsultarAsync` y `EnviarConReintentosAsync`; registro de clientes en `Program.cs` (línea 21) |
+| ¿Dónde se configura la API Key? | URL en `appsettings.json`; la clave en user-secrets. Se envía en el encabezado `X-API-Key`. | `appsettings.json` (sección `ApisExternas`), `Configuration/ApiExternaOptions.cs`, `ApiExternaService.cs` línea 81 |
+| ¿Cómo se procesa una respuesta JSON? | `JsonSerializer.Deserialize<RespuestaApi>` convierte el JSON al modelo del contrato y luego cada registro se pasa a texto para la tabla. | `Models/RespuestaApi.cs`, `ApiExternaService.cs` método `ProcesarRespuesta` (línea 112) |
+| Modificar una cédula y ejecutar otra consulta | Cambiar el texto del campo y presionar **Consultar** de nuevo. | `Components/Pages/Home.razor`, método `ConsultarAsync` |
+| ¿Cómo se manejan las excepciones? | `try/catch` por fuente: `TaskCanceledException` (timeout), `HttpRequestException` (conexión), `JsonException` (JSON inválido) y códigos HTTP con `switch`. | `ApiExternaService.cs`, líneas 54–66 y método `ProcesarRespuesta` |
+| ¿Qué pasa si una API no está disponible? | Solo esa fuente muestra error; las otras siguen, porque cada consulta captura sus errores y nunca lanza la excepción hacia `Task.WhenAll`. | `ApiExternaService.cs` (catch) y `ConsultaIntegradaService.cs` |
+| ¿Cómo se ejecutan las consultas concurrentemente? | Se crean las tres tareas sin esperarlas y luego `await Task.WhenAll(tareas)`. | `Services/ConsultaIntegradaService.cs`, línea 39 |
+
+**Recomendación:** antes de la presentación, cada integrante debe ejecutar la app, hacer las 6
+pruebas y recorrer estos archivos por su cuenta.
+
+---
+
+## 10. Problemas comunes
+
+| Síntoma | Causa probable | Solución |
+|---|---|---|
+| Las tres fuentes dicen "No se ha configurado la API Key" | Faltan los user-secrets en esa computadora | Repetir la [sección 4.2](#42-api-keys-en-desarrollo-user-secrets) |
+| Las tres fuentes dicen "Error de conexión" | URLs de ejemplo sin reemplazar, o sin Internet | Revisar `BaseUrl` en `appsettings.json` |
+| Una fuente da 401 | Clave incorrecta o con espacios | `dotnet user-secrets list` y corregirla |
+| Una fuente da "404 – Endpoint no encontrado" | `Endpoint` mal escrito | Confirmar la ruta con el grupo dueño de la API |
+| Una fuente da "Sin registros" con una cédula que sí existe | La API espera la cédula con guiones (o sin ellos) | Cambiar `FormatoCedula` de esa fuente |
+| "Tiempo de espera agotado" | La API está lenta o dormida (servidores gratuitos tardan en despertar) | Repetir la consulta o subir `TimeoutSegundos` |
+| Windows dice *"An Application Control policy has blocked this file"* | Smart App Control de Windows bloquea la DLL recién compilada | Ejecutar desde Visual Studio, o desactivar Smart App Control en *Seguridad de Windows → Control de aplicaciones y navegador* (decisión de cada uno, afecta la seguridad del equipo) |
+| Error de certificado HTTPS en local | Certificado de desarrollo no confiable | `dotnet dev-certs https --trust` |
+| La API del Grupo D responde 503 | No tiene `ApiKey` configurada | Ver [sección 7](#configurar-las-claves-de-nuestra-api) |
+
+---
+
+## 11. Reglas del equipo
+
+- **Nunca subir claves a GitHub.** Ni en `appsettings.json`, ni en código, ni en capturas. Si una
+  clave se subió por error, avisar al grupo dueño para que la cambie.
+- Las claves se comparten **por un canal privado** del equipo, no en el repositorio ni en issues.
+- `bin/` y `obj/` no se suben (ya están en `.gitignore`).
+- Trabajar en una rama propia y unir los cambios con un *pull request*.
+- No modificar los datos ni la estructura de nuestra API sin avisar a los otros grupos: ellos
+  dependen de ella durante las pruebas y la presentación.
+- Usar solo datos ficticios.
+
+### Mejoras opcionales ya incluidas
+
+- Historial de consultas de la sesión.
 - Medición del tiempo de respuesta de cada API y del tiempo total.
 - Reintento controlado cuando una API no está disponible.
-- Indicadores visuales y color distinto por fuente.
+- Indicadores visuales y un color distinto por fuente.
