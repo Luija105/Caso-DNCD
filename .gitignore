@@ -1,0 +1,18 @@
+# Compilación
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+publish/
+
+# Visual Studio / Rider
+.vs/
+.idea/
+*.user
+*.suo
+*.rsuser
+
+# Configuración local con secretos (las API Keys van en user-secrets)
+appsettings.*.local.json
+*.env
+.env

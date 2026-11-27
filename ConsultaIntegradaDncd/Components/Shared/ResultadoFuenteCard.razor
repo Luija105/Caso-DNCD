@@ -1,0 +1,74 @@
+@using ConsultaIntegradaDncd.Models
+
+<section class="card shadow-sm fuente-card fuente-@Resultado.Clave.ToLowerInvariant() mb-4">
+    <div class="card-header bg-white d-flex flex-wrap align-items-center gap-2">
+        <span class="fuente-etiqueta">Grupo @Resultado.Grupo</span>
+        <h3 class="h6 mb-0 me-auto">Resultados – @Resultado.Nombre</h3>
+        <span class="badge @ClaseBadge">@TextoEstado</span>
+        <span class="small text-muted">
+            @if (Resultado.CodigoHttp is not null) { <span>HTTP @Resultado.CodigoHttp · </span> }
+            @Resultado.TiempoMs ms
+        </span>
+    </div>
+
+    @if (Resultado.Estado == EstadoConsulta.ConRegistros)
+    {
+        <div class="card-body pb-0"><p class="small text-muted mb-2">@Resultado.Mensaje</p></div>
+        <div class="table-responsive">
+            <table class="table table-striped table-hover mb-0 align-middle">
+                <thead>
+                    <tr>
+                        @foreach (var col in Resultado.Columnas)
+                        {
+                            <th scope="col" class="text-nowrap">@Titulo(col)</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var fila in Resultado.Registros)
+                    {
+                        <tr>
+                            @foreach (var col in Resultado.Columnas)
+                            {
+                                <td>@(fila.TryGetValue(col, out var v) ? v : "—")</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else
+    {
+        <div class="card-body">
+            <div class="alert @(Resultado.Estado == EstadoConsulta.Error ? "alert-danger" : "alert-secondary") mb-0" role="status">
+                @Resultado.Mensaje
+            </div>
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ResultadoFuente Resultado { get; set; } = default!;
+
+    private string ClaseBadge => Resultado.Estado switch
+    {
+        EstadoConsulta.ConRegistros => "text-bg-success",
+        EstadoConsulta.SinRegistros => "text-bg-secondary",
+        _ => "text-bg-danger"
+    };
+
+    private string TextoEstado => Resultado.Estado switch
+    {
+        EstadoConsulta.ConRegistros => $"{Resultado.Registros.Count} registro(s)",
+        EstadoConsulta.SinRegistros => "Sin registros",
+        _ => "Error"
+    };
+
+    // "numeroExpediente" / "numero_expediente" → "Numero expediente"
+    private static string Titulo(string campo)
+    {
+        var texto = System.Text.RegularExpressions.Regex.Replace(campo.Replace('_', ' '), "(?<=[a-z0-9])([A-Z])", " $1");
+        return texto.Length == 0 ? campo : char.ToUpper(texto[0]) + texto[1..].ToLower();
+    }
+}

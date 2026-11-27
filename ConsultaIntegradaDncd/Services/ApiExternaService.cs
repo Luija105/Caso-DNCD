@@ -1,0 +1,176 @@
+using System.Diagnostics;
+using System.Net;
+using System.Text.Json;
+using ConsultaIntegradaDncd.Configuration;
+using ConsultaIntegradaDncd.Models;
+
+namespace ConsultaIntegradaDncd.Services;
+
+/// <summary>
+/// Consume UNA API externa con HttpClient y convierte su respuesta JSON en un
+/// <see cref="ResultadoFuente"/>. Toda la lógica HTTP vive aquí, separada de la interfaz.
+/// </summary>
+public class ApiExternaService
+{
+    private static readonly JsonSerializerOptions JsonOpciones = new() { PropertyNameCaseInsensitive = true };
+
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ILogger<ApiExternaService> _logger;
+
+    public ApiExternaService(IHttpClientFactory httpClientFactory, ILogger<ApiExternaService> logger)
+    {
+        _httpClientFactory = httpClientFactory;
+        _logger = logger;
+    }
+
+    public async Task<ResultadoFuente> ConsultarAsync(string clave, ApiExternaOptions api, string cedula,
+                                                      CancellationToken ct = default)
+    {
+        var resultado = new ResultadoFuente { Clave = clave, Nombre = api.Nombre, Grupo = api.Grupo };
+        var cronometro = Stopwatch.StartNew();
+
+        try
+        {
+            if (!api.EstaConfigurada)
+                return Fallo(resultado, "La API no está configurada (BaseUrl / Endpoint en appsettings.json).");
+
+            if (string.IsNullOrWhiteSpace(api.ApiKey))
+                return Fallo(resultado, "No se ha configurado la API Key de esta fuente (user-secrets o variable de entorno).");
+
+            // URL: {BaseUrl}{Endpoint}?cedula=00100000001
+            var valor = CedulaValidator.Formatear(cedula, api.FormatoCedula);
+            var url = $"{api.BaseUrl.TrimEnd('/')}/{api.Endpoint.TrimStart('/')}" +
+                      $"?{Uri.EscapeDataString(api.ParametroCedula)}={Uri.EscapeDataString(valor)}";
+
+            // Cliente con nombre = clave de la fuente (timeout configurado en Program.cs)
+            var client = _httpClientFactory.CreateClient(clave);
+
+            using var respuesta = await EnviarConReintentosAsync(client, url, api, ct);
+            resultado.CodigoHttp = (int)respuesta.StatusCode;
+            var cuerpo = await respuesta.Content.ReadAsStringAsync(ct);
+
+            return ProcesarRespuesta(resultado, respuesta.StatusCode, cuerpo);
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return Fallo(resultado, $"Tiempo de espera agotado ({api.TimeoutSegundos} s). La API no respondió.");
+        }
+        catch (HttpRequestException ex)
+        {
+            _logger.LogWarning(ex, "Error de conexión con {Fuente}", api.Nombre);
+            return Fallo(resultado, "Error de conexión: la API no está disponible o la URL es incorrecta.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Error inesperado consultando {Fuente}", api.Nombre);
+            return Fallo(resultado, $"Error inesperado: {ex.Message}");
+        }
+        finally
+        {
+            resultado.TiempoMs = cronometro.ElapsedMilliseconds;
+        }
+    }
+
+    // ── Envío HTTP con la API Key en el encabezado y reintentos controlados ──
+    private static async Task<HttpResponseMessage> EnviarConReintentosAsync(
+        HttpClient client, string url, ApiExternaOptions api, CancellationToken ct)
+    {
+        for (int intento = 0; ; intento++)
+        {
+            using var solicitud = new HttpRequestMessage(HttpMethod.Get, url);
+            solicitud.Headers.Add(api.HeaderApiKey, api.ApiKey);   // ← API Key (X-API-Key)
+            solicitud.Headers.Accept.ParseAdd("application/json");
+
+            try
+            {
+                var respuesta = await client.SendAsync(solicitud, ct);
+                bool transitorio = respuesta.StatusCode is HttpStatusCode.BadGateway
+                                   or HttpStatusCode.ServiceUnavailable
+                                   or HttpStatusCode.GatewayTimeout;
+
+                if (!transitorio || intento >= api.Reintentos)
+                    return respuesta;
+
+                respuesta.Dispose();
+            }
+            catch (HttpRequestException) when (intento < api.Reintentos)
+            {
+                // Se reintenta después de una breve pausa
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(500 * (intento + 1)), ct);
+        }
+    }
+
+    // ── Procesamiento del código HTTP y del JSON recibido ──
+    private static ResultadoFuente ProcesarRespuesta(ResultadoFuente r, HttpStatusCode codigo, string cuerpo)
+    {
+        RespuestaApi? json = null;
+        bool jsonValido = true;
+        try
+        {
+            json = string.IsNullOrWhiteSpace(cuerpo) ? null : JsonSerializer.Deserialize<RespuestaApi>(cuerpo, JsonOpciones);
+        }
+        catch (JsonException)
+        {
+            jsonValido = false;
+        }
+
+        switch (codigo)
+        {
+            case HttpStatusCode.BadRequest:
+                return Fallo(r, $"HTTP 400 – Solicitud inválida. {json?.MensajeError}".Trim());
+            case HttpStatusCode.Unauthorized:
+                return Fallo(r, "HTTP 401 – API Key incorrecta o ausente.");
+            case HttpStatusCode.Forbidden:
+                return Fallo(r, "HTTP 403 – La API Key no tiene permiso para esta consulta.");
+            case HttpStatusCode.NotFound:
+                // 404 con JSON del contrato = la API confirmó que la cédula no existe.
+                // 404 sin JSON = endpoint incorrecto (es un error, no "sin registros").
+                if (json is not null)
+                {
+                    r.Estado = EstadoConsulta.SinRegistros;
+                    r.Mensaje = "Cédula no encontrada en esta fuente (HTTP 404).";
+                    return r;
+                }
+                return Fallo(r, "HTTP 404 – Endpoint no encontrado. Verifique la URL configurada.");
+        }
+
+        if ((int)codigo >= 500)
+            return Fallo(r, $"HTTP {(int)codigo} – Error interno del servidor de la API. {json?.MensajeError}".Trim());
+
+        if ((int)codigo is < 200 or >= 300)
+            return Fallo(r, $"HTTP {(int)codigo} – Respuesta inesperada.");
+
+        if (!jsonValido || json is null)
+            return Fallo(r, "La API respondió, pero el JSON es inválido o no cumple el contrato acordado.");
+
+        if (!json.Success)
+            return Fallo(r, $"La API indicó success = false. {json.MensajeError}".Trim());
+
+        r.Registros = (json.Data ?? new()).Select(ConvertirRegistro).ToList();
+        r.Estado = r.Registros.Count > 0 ? EstadoConsulta.ConRegistros : EstadoConsulta.SinRegistros;
+        r.Mensaje = r.Registros.Count > 0
+            ? $"{r.Registros.Count} registro(s) encontrado(s)."
+            : "La consulta fue exitosa, pero no existen registros para esta cédula.";
+        return r;
+    }
+
+    private static Dictionary<string, string> ConvertirRegistro(Dictionary<string, JsonElement> registro) =>
+        registro.ToDictionary(p => p.Key, p => p.Value.ValueKind switch
+        {
+            JsonValueKind.String => p.Value.GetString() ?? string.Empty,
+            JsonValueKind.Null or JsonValueKind.Undefined => "—",
+            JsonValueKind.True => "Sí",
+            JsonValueKind.False => "No",
+            _ => p.Value.GetRawText()   // números, objetos y arreglos anidados
+        });
+
+    private static ResultadoFuente Fallo(ResultadoFuente r, string mensaje)
+    {
+        r.Estado = EstadoConsulta.Error;
+        r.Mensaje = mensaje;
+        r.Registros = new();
+        return r;
+    }
+}

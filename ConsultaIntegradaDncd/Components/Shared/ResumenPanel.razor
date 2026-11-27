@@ -1,0 +1,58 @@
+@using ConsultaIntegradaDncd.Models
+@using ConsultaIntegradaDncd.Services
+
+<section class="card shadow-sm mb-4">
+    <div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mb-3">
+            <h2 class="h5 mb-0">Resumen de la consulta</h2>
+            <span class="text-muted small">
+                Cédula <span class="font-monospace fw-semibold text-body">@CedulaValidator.ConGuiones(Resumen.Cedula)</span>
+                · @Resumen.Fecha.ToString("dd/MM/yyyy HH:mm:ss")
+            </span>
+        </div>
+
+        <div class="row g-3 text-center">
+            <div class="col-6 col-md">
+                <div class="stat">
+                    <div class="stat-valor">@Resumen.ApisConsultadas</div>
+                    <div class="stat-label">API consultadas</div>
+                </div>
+            </div>
+            <div class="col-6 col-md">
+                <div class="stat stat-ok">
+                    <div class="stat-valor">@Resumen.ConRegistros</div>
+                    <div class="stat-label">Con resultados</div>
+                </div>
+            </div>
+            <div class="col-6 col-md">
+                <div class="stat stat-vacio">
+                    <div class="stat-valor">@Resumen.SinRegistros</div>
+                    <div class="stat-label">Sin registros</div>
+                </div>
+            </div>
+            <div class="col-6 col-md">
+                <div class="stat stat-error">
+                    <div class="stat-valor">@Resumen.ConErrores</div>
+                    <div class="stat-label">Con errores</div>
+                </div>
+            </div>
+            <div class="col-12 col-md">
+                <div class="stat">
+                    <div class="stat-valor">@Resumen.TiempoTotalMs<small class="fs-6"> ms</small></div>
+                    <div class="stat-label">Tiempo total (concurrente)</div>
+                </div>
+            </div>
+        </div>
+
+        @if (Resumen.ConErrores > 0)
+        {
+            <p class="small text-muted mt-3 mb-0">
+                Las fuentes con errores no se cuentan como “sin registros”: no fue posible confirmar si la persona tiene datos en ellas.
+            </p>
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ResumenConsulta Resumen { get; set; } = default!;
+}

@@ -1,6 +1,16 @@
 @ApiDncdCaso_HostAddress = http://localhost:5016
+@ApiKey = PEGAR_API_KEY_AQUI
 
-GET {{ApiDncdCaso_HostAddress}}/weatherforecast/
+### Consulta por cédula (contrato estándar)
+GET {{ApiDncdCaso_HostAddress}}/api/casos?cedula=00100000001
+X-API-Key: {{ApiKey}}
 Accept: application/json
 
-###
+### Sin API Key -> 401
+GET {{ApiDncdCaso_HostAddress}}/api/casos?cedula=00100000001
+Accept: application/json
+
+### Cédula inválida -> 400
+GET {{ApiDncdCaso_HostAddress}}/api/casos?cedula=abc
+X-API-Key: {{ApiKey}}
+Accept: application/json

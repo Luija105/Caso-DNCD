@@ -1,0 +1,167 @@
+﻿@page "/"
+@using ConsultaIntegradaDncd.Models
+@using ConsultaIntegradaDncd.Services
+@inject ConsultaIntegradaService ConsultaService
+@inject HistorialConsultasService Historial
+@implements IDisposable
+
+<PageTitle>Consulta Integrada · Grupo D</PageTitle>
+
+@* ── RF-01: Pantalla de consulta ── *@
+<section class="card shadow-sm mb-4">
+    <div class="card-body">
+        <h2 class="h5 mb-1">Consultar por número de cédula</h2>
+        <p class="text-muted small mb-3">
+            Se consultarán simultáneamente las API de:
+            @string.Join(", ", ConsultaService.Fuentes.Select(f => $"{f.Value.Nombre} (Grupo {f.Value.Grupo})")).
+        </p>
+
+        <form class="row g-2 align-items-start" @onsubmit="ConsultarAsync" @onsubmit:preventDefault>
+            <div class="col-12 col-md-6 col-lg-5">
+                <label for="cedula" class="visually-hidden">Cédula</label>
+                <input id="cedula" class="form-control form-control-lg @(errorValidacion is null ? "" : "is-invalid")"
+                       placeholder="Ej. 00100000001 o 001-0000000-1" maxlength="13" autocomplete="off"
+                       @bind="cedula" @bind:event="oninput" disabled="@consultando" />
+                @if (errorValidacion is not null)
+                {
+                    <div class="invalid-feedback">@errorValidacion</div>
+                }
+            </div>
+            <div class="col-12 col-md-auto">
+                <button type="submit" class="btn btn-primary btn-lg w-100" disabled="@(consultando || !RendererInfo.IsInteractive)">
+                    @if (consultando)
+                    {
+                        <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                        <span>Consultando…</span>
+                    }
+                    else
+                    {
+                        <span>Consultar</span>
+                    }
+                </button>
+            </div>
+            @if (resumen is not null && !consultando)
+            {
+                <div class="col-12 col-md-auto">
+                    <button type="button" class="btn btn-outline-secondary btn-lg w-100" @onclick="Limpiar">Limpiar</button>
+                </div>
+            }
+        </form>
+    </div>
+</section>
+
+@if (consultando)
+{
+    <div class="row g-3 mb-4">
+        @foreach (var fuente in ConsultaService.Fuentes)
+        {
+            <div class="col-12 col-lg-4">
+                <div class="card fuente-card fuente-@fuente.Key.ToLowerInvariant() h-100">
+                    <div class="card-body d-flex align-items-center gap-3">
+                        <div class="spinner-border text-secondary" role="status" aria-hidden="true"></div>
+                        <div>
+                            <div class="fw-semibold">@fuente.Value.Nombre</div>
+                            <div class="small text-muted">Consultando API del Grupo @fuente.Value.Grupo…</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
+else if (resumen is not null)
+{
+    @* ── RF-05: Resumen general ── *@
+    <ResumenPanel Resumen="resumen" />
+
+    @* ── RF-04: Resultados de cada fuente por separado ── *@
+    @foreach (var resultado in resumen.Resultados)
+    {
+        <ResultadoFuenteCard Resultado="resultado" />
+    }
+}
+
+@if (Historial.Consultas.Count > 0 && !consultando)
+{
+    <section class="card shadow-sm mt-4">
+        <div class="card-header bg-white fw-semibold">Historial de consultas de esta sesión</div>
+        <div class="table-responsive">
+            <table class="table table-sm table-hover mb-0 align-middle">
+                <thead class="table-light">
+                    <tr><th>Hora</th><th>Cédula</th><th>Con resultados</th><th>Sin registros</th><th>Errores</th><th>Tiempo</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var h in Historial.Consultas)
+                    {
+                        <tr>
+                            <td>@h.Fecha.ToString("HH:mm:ss")</td>
+                            <td class="font-monospace">@CedulaValidator.ConGuiones(h.Cedula)</td>
+                            <td>@h.ConRegistros</td>
+                            <td>@h.SinRegistros</td>
+                            <td>@h.ConErrores</td>
+                            <td>@h.TiempoTotalMs ms</td>
+                            <td class="text-end"><button class="btn btn-link btn-sm p-0" @onclick="() => VerHistorial(h)">Ver</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+
+@code {
+    private string? cedula;
+    private string? errorValidacion;
+    private bool consultando;
+    private ResumenConsulta? resumen;
+    private CancellationTokenSource? cts;
+
+    private async Task ConsultarAsync()
+    {
+        // RF-01: validación de campo vacío y formato antes de llamar a las API
+        errorValidacion = CedulaValidator.Validar(cedula);
+        if (errorValidacion is not null)
+        {
+            resumen = null;
+            return;
+        }
+
+        consultando = true;
+        cts?.Cancel();
+        cts = new CancellationTokenSource();
+
+        try
+        {
+            resumen = await ConsultaService.ConsultarAsync(cedula!, cts.Token);
+            Historial.Agregar(resumen);
+        }
+        catch (OperationCanceledException)
+        {
+            // El usuario salió de la página: no se muestra nada.
+        }
+        finally
+        {
+            consultando = false;
+        }
+    }
+
+    private void Limpiar()
+    {
+        cedula = null;
+        resumen = null;
+        errorValidacion = null;
+    }
+
+    private void VerHistorial(ResumenConsulta h)
+    {
+        resumen = h;
+        cedula = CedulaValidator.ConGuiones(h.Cedula);
+        errorValidacion = null;
+    }
+
+    public void Dispose()
+    {
+        cts?.Cancel();
+        cts?.Dispose();
+    }
+}

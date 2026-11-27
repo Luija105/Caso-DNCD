@@ -2,6 +2,25 @@
     "version": "0.2.0",
     "configurations": [
         {
+            "name": "Blazor Consulta Integrada",
+            "type": "coreclr",
+            "request": "launch",
+            "preLaunchTask": "build-blazor",
+            "program": "${workspaceFolder}/ConsultaIntegradaDncd/bin/Debug/net10.0/ConsultaIntegradaDncd.dll",
+            "args": [],
+            "cwd": "${workspaceFolder}/ConsultaIntegradaDncd",
+            "console": "internalConsole",
+            "stopAtEntry": false,
+            "env": {
+                "ASPNETCORE_ENVIRONMENT": "Development",
+                "ASPNETCORE_URLS": "https://localhost:7030;http://localhost:5065"
+            },
+            "serverReadyAction": {
+                "action": "openExternally",
+                "pattern": "\\bNow listening on:\\s+(https?://\\S+)"
+            }
+        },
+        {
             "name": "API DNCD",
             "type": "coreclr",
             "request": "launch",
@@ -10,7 +29,11 @@
             "args": [],
             "cwd": "${workspaceFolder}/ApiDncdCaso",
             "console": "internalConsole",
-            "stopAtEntry": false
+            "stopAtEntry": false,
+            "env": {
+                "ASPNETCORE_ENVIRONMENT": "Development",
+                "ASPNETCORE_URLS": "https://localhost:7237;http://localhost:5016"
+            }
         },
         {
             "name": "WinForms DNCD",
