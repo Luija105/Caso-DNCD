@@ -218,6 +218,8 @@ En *Ejecutar y depurar*, elegir **"Blazor Consulta Integrada"** (definida en `.v
    - **Resumen:** API consultadas, con resultados, sin registros, con errores y tiempo total.
    - **Una tarjeta por fuente** (con un color por grupo) con su tabla de registros, el aviso de
      "sin registros" o el mensaje de error.
+   - **Ver detalle:** cada fila tiene un botón que abre una ventana con todos los datos de ese
+     registro (expediente, ficha, cuenta…). Se cierra con **Cerrar**, la **✕** o haciendo clic fuera.
    - **Historial** de las consultas de la sesión, con un botón **Ver** para volver a cada resultado.
 
 ---
@@ -233,6 +235,7 @@ Navegador ──SignalR──► Blazor Server (ConsultaIntegradaDncd)
                          ├─ Components/Pages/Home.razor                 ← pantalla de consulta
                          ├─ Components/Shared/ResumenPanel.razor        ← resumen general
                          ├─ Components/Shared/ResultadoFuenteCard.razor ← resultados por fuente
+                         ├─ Components/Shared/DetalleRegistroModal.razor ← detalle de un registro
                          │
                          ├─ Services/ConsultaIntegradaService.cs ← lanza las 3 consultas con Task.WhenAll
                          ├─ Services/ApiExternaService.cs        ← HttpClient, X-API-Key, errores, JSON
@@ -450,3 +453,4 @@ pruebas y recorrer estos archivos por su cuenta.
 - Medición del tiempo de respuesta de cada API y del tiempo total.
 - Reintento controlado cuando una API no está disponible.
 - Indicadores visuales y un color distinto por fuente.
+- Visualización de detalles mediante ventana modal ("Ver detalle" en cada registro).

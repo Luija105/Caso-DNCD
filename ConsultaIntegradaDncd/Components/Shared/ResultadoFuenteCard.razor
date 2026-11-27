@@ -20,8 +20,9 @@
                     <tr>
                         @foreach (var col in Resultado.Columnas)
                         {
-                            <th scope="col" class="text-nowrap">@Titulo(col)</th>
+                            <th scope="col" class="text-nowrap">@FormatoCampos.Titulo(col)</th>
                         }
+                        <th scope="col"><span class="visually-hidden">Acciones</span></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -32,6 +33,12 @@
                             {
                                 <td>@(fila.TryGetValue(col, out var v) ? v : "—")</td>
                             }
+                            <td class="text-end">
+                                <button type="button" class="btn btn-sm btn-outline-primary text-nowrap"
+                                        @onclick="() => registroSeleccionado = fila">
+                                    Ver detalle
+                                </button>
+                            </td>
                         </tr>
                     }
                 </tbody>
@@ -46,10 +53,25 @@
             </div>
         </div>
     }
+
+    @* Ventana con el detalle completo del registro seleccionado *@
+    <DetalleRegistroModal Resultado="Resultado" Registro="registroSeleccionado" Cedula="@Cedula"
+                          OnCerrar="() => registroSeleccionado = null" />
 </section>
 
 @code {
     [Parameter, EditorRequired] public ResultadoFuente Resultado { get; set; } = default!;
+    [Parameter] public string Cedula { get; set; } = string.Empty;
+
+    // Registro abierto en la ventana de detalle (null = cerrada)
+    private Dictionary<string, string>? registroSeleccionado;
+
+    protected override void OnParametersSet()
+    {
+        // Al mostrar otra consulta se cierra el detalle anterior
+        if (registroSeleccionado is not null && !Resultado.Registros.Contains(registroSeleccionado))
+            registroSeleccionado = null;
+    }
 
     private string ClaseBadge => Resultado.Estado switch
     {
@@ -64,11 +86,4 @@
         EstadoConsulta.SinRegistros => "Sin registros",
         _ => "Error"
     };
-
-    // "numeroExpediente" / "numero_expediente" → "Numero expediente"
-    private static string Titulo(string campo)
-    {
-        var texto = System.Text.RegularExpressions.Regex.Replace(campo.Replace('_', ' '), "(?<=[a-z0-9])([A-Z])", " $1");
-        return texto.Length == 0 ? campo : char.ToUpper(texto[0]) + texto[1..].ToLower();
-    }
 }

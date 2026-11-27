@@ -1,0 +1,49 @@
+@using ConsultaIntegradaDncd.Models
+@using ConsultaIntegradaDncd.Services
+
+@* Ventana modal con todos los datos de un registro (expediente, ficha, cuenta…). *@
+@if (Registro is not null)
+{
+    <div class="modal-backdrop fade show"></div>
+    <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true"
+         aria-labelledby="detalle-titulo" @onclick="Cerrar" @onkeydown="AlPresionarTecla">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg" @onclick:stopPropagation>
+            <div class="modal-content fuente-card fuente-@Resultado.Clave.ToLowerInvariant()">
+                <div class="modal-header">
+                    <div>
+                        <span class="fuente-etiqueta">Grupo @Resultado.Grupo · @Resultado.Nombre</span>
+                        <h2 id="detalle-titulo" class="h5 mb-0 mt-2">@FormatoCampos.Identificador(Registro)</h2>
+                    </div>
+                    <button type="button" class="btn-close" aria-label="Cerrar" @onclick="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    <dl class="row mb-0 detalle-lista">
+                        @foreach (var campo in Registro)
+                        {
+                            <dt class="col-sm-4">@FormatoCampos.Titulo(campo.Key)</dt>
+                            <dd class="col-sm-8">@campo.Value</dd>
+                        }
+                    </dl>
+                </div>
+                <div class="modal-footer justify-content-between">
+                    <small class="text-muted">
+                        Cédula consultada: <span class="font-monospace">@CedulaValidator.ConGuiones(Cedula)</span>
+                    </small>
+                    <button type="button" class="btn btn-secondary" @onclick="Cerrar">Cerrar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public ResultadoFuente Resultado { get; set; } = default!;
+    [Parameter] public Dictionary<string, string>? Registro { get; set; }
+    [Parameter] public string Cedula { get; set; } = string.Empty;
+    [Parameter] public EventCallback OnCerrar { get; set; }
+
+    private Task Cerrar() => OnCerrar.InvokeAsync();
+
+    private Task AlPresionarTecla(KeyboardEventArgs e) =>
+        e.Key == "Escape" ? Cerrar() : Task.CompletedTask;
+}

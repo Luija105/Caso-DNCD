@@ -77,7 +77,7 @@ else if (resumen is not null)
     @* ── RF-04: Resultados de cada fuente por separado ── *@
     @foreach (var resultado in resumen.Resultados)
     {
-        <ResultadoFuenteCard Resultado="resultado" />
+        <ResultadoFuenteCard Resultado="resultado" Cedula="@resumen.Cedula" />
     }
 }
 

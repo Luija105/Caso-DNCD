@@ -88,3 +88,8 @@ body { background: #f3f5f8; }
 .fuente-bancaria .fuente-etiqueta { background: #e3f0fa; color: #1f5f8f; }
 .fuente-policial .fuente-etiqueta { background: #efe8fa; color: #57339a; }
 .fuente-judicial .fuente-etiqueta { background: #fbf0dd; color: #8a5300; }
+
+/* Detalle de registro (ventana modal) */
+.detalle-lista dt { font-weight: 600; color: #3d4955; }
+.detalle-lista dt, .detalle-lista dd { padding-top: .45rem; padding-bottom: .45rem; margin: 0; border-bottom: 1px solid #eef1f5; }
+.detalle-lista dd { word-break: break-word; }
