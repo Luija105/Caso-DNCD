@@ -50,8 +50,12 @@ app.UseSwaggerUI(c =>
 app.UseCors("PermitirTodo");
 
 // ── Middleware de API Key ────────────────────────────────────────────
-// La clave NO está en appsettings.json (repositorio público). Se configura con
-// user-secrets en desarrollo o con la variable de entorno "ApiKey" en el servidor.
+// Cada grupo tiene su propia clave, en la sección "ApiKeys" (nombre → clave):
+//   ApiKeys:GrupoA, ApiKeys:GrupoB, ApiKeys:GrupoC, …
+// También se acepta la clave única "ApiKey" (compatibilidad con la versión anterior).
+// Las claves NO están en appsettings.json (repositorio público): se configuran con
+// user-secrets en desarrollo o con variables de entorno en el servidor
+// (ApiKeys__GrupoA, …). Una clave vacía queda desactivada (revocada).
 app.Use(async (context, next) =>
 {
     // Excluir rutas de Swagger y preflight CORS del requisito de API Key
@@ -62,22 +66,25 @@ app.Use(async (context, next) =>
         return;
     }
 
-    var validKey = context.RequestServices.GetRequiredService<IConfiguration>()["ApiKey"];
-    if (string.IsNullOrWhiteSpace(validKey))
+    var configuracion = context.RequestServices.GetRequiredService<IConfiguration>();
+    var clavesValidas = ObtenerClavesValidas(configuracion);
+
+    if (clavesValidas.Count == 0)
     {
-        // Falla cerrada: si el servidor no tiene clave configurada, no se responde ningún dato.
+        // Falla cerrada: si el servidor no tiene claves configuradas, no se responde ningún dato.
         context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
         await context.Response.WriteAsJsonAsync(new
         {
             success = false,
-            error = "El servidor no tiene una API Key configurada."
+            error = "El servidor no tiene API Keys configuradas."
         });
         return;
     }
 
     var apiKey = context.Request.Headers["X-API-Key"].FirstOrDefault();
-    if (string.IsNullOrWhiteSpace(apiKey) ||
-        !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(apiKey), Encoding.UTF8.GetBytes(validKey)))
+    var cliente = string.IsNullOrWhiteSpace(apiKey) ? null : BuscarCliente(clavesValidas, apiKey);
+
+    if (cliente is null)
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
         await context.Response.WriteAsJsonAsync(new
@@ -88,6 +95,11 @@ app.Use(async (context, next) =>
         return;
     }
 
+    // Se registra qué grupo hizo la consulta (nunca la clave).
+    context.Items["ClienteApi"] = cliente;
+    app.Logger.LogInformation("Consulta de {Cliente}: {Metodo} {Ruta}{Query}",
+        cliente, context.Request.Method, context.Request.Path, context.Request.QueryString);
+
     await next();
 });
 
@@ -95,3 +107,31 @@ app.UseHttpsRedirection();
 app.MapControllers();
 
 app.Run();
+
+// Lee las claves activas: nombre del cliente → clave.
+static Dictionary<string, string> ObtenerClavesValidas(IConfiguration configuracion)
+{
+    var claves = configuracion.GetSection("ApiKeys").GetChildren()
+        .Where(c => !string.IsNullOrWhiteSpace(c.Value))
+        .ToDictionary(c => c.Key, c => c.Value!.Trim());
+
+    var claveUnica = configuracion["ApiKey"];
+    if (!string.IsNullOrWhiteSpace(claveUnica))
+        claves.TryAdd("ClaveUnica", claveUnica.Trim());
+
+    return claves;
+}
+
+// Devuelve el nombre del cliente dueño de la clave, o null si no coincide con ninguna.
+// Se comparan todas las claves en tiempo constante para no dar pistas por tiempo de respuesta.
+static string? BuscarCliente(Dictionary<string, string> claves, string apiKey)
+{
+    var recibida = Encoding.UTF8.GetBytes(apiKey.Trim());
+    string? encontrado = null;
+    foreach (var (cliente, clave) in claves)
+    {
+        if (CryptographicOperations.FixedTimeEquals(recibida, Encoding.UTF8.GetBytes(clave)))
+            encontrado ??= cliente;
+    }
+    return encontrado;
+}

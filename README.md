@@ -340,7 +340,7 @@ X-API-Key: <clave que entregamos a los otros grupos>
 - Sin parámetro o con formato inválido → `400` con `success: false`.
 - Sin clave o con clave incorrecta → `401`.
 - Sin registros → `200` con `totalRegistros: 0` y `data: []`.
-- Si el servidor no tiene `ApiKey` configurada → `503` (no responde datos sin protección).
+- Si el servidor no tiene ninguna API Key configurada → `503` (no responde datos sin protección).
 - Documentación interactiva en `/swagger` (botón **Authorize** para poner la clave).
 
 Respuesta de ejemplo:
@@ -365,7 +365,41 @@ Respuesta de ejemplo:
 }
 ```
 
-### Configurar las claves de nuestra API
+### API Keys de nuestra API: una por grupo
+
+Cada grupo que consume nuestra API recibe **su propia clave**. Así:
+
+- si un grupo pierde o filtra su clave, se cambia solo la suya sin afectar a los demás;
+- el registro (log) de la API anota qué grupo hizo cada consulta, por ejemplo
+  `Consulta de GrupoB: GET /api/casos?cedula=00112345678` (nunca se escribe la clave).
+
+Las claves se guardan en la sección `ApiKeys` (nombre del grupo → clave). En
+`ApiDncdCaso/appsettings.json` solo están los nombres, **con valores vacíos**:
+
+```json
+"ApiKeys": {
+  "GrupoA": "",
+  "GrupoB": "",
+  "GrupoC": "",
+  "GrupoD": ""
+}
+```
+
+Los valores reales van en user-secrets (en la PC) o en variables de entorno (en el servidor).
+`GrupoD` es la clave para nuestras propias pruebas.
+
+#### Paso 1. Generar una clave por grupo
+
+En PowerShell, ejecutar este comando **una vez por cada grupo** y copiar el resultado:
+
+```powershell
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); 'dncd_' + [Convert]::ToBase64String($b).TrimEnd('=').Replace('+','-').Replace('/','_')
+```
+
+Genera algo como `dncd_Qm9yN2xXk…` (43 caracteres aleatorios), imposible de adivinar. No inventen
+claves a mano como `grupoA123`.
+
+#### Paso 2. Guardar las claves en la PC (user-secrets)
 
 Desde la carpeta `ApiDncdCaso`:
 
@@ -373,13 +407,84 @@ Desde la carpeta `ApiDncdCaso`:
 cd ApiDncdCaso
 ```
 ```powershell
-dotnet user-secrets set "ApiKey" "CLAVE_QUE_ENTREGAMOS_A_LOS_GRUPOS"
+dotnet user-secrets set "ApiKeys:GrupoA" "dncd_CLAVE_GENERADA_PARA_A"
 ```
+```powershell
+dotnet user-secrets set "ApiKeys:GrupoB" "dncd_CLAVE_GENERADA_PARA_B"
+```
+```powershell
+dotnet user-secrets set "ApiKeys:GrupoC" "dncd_CLAVE_GENERADA_PARA_C"
+```
+```powershell
+dotnet user-secrets set "ApiKeys:GrupoD" "dncd_CLAVE_GENERADA_PARA_NOSOTROS"
+```
+
+Y la clave de la base de datos:
+
 ```powershell
 dotnet user-secrets set "Supabase:Key" "CLAVE_DE_SUPABASE"
 ```
 
-En el servidor donde está publicada, usar las variables de entorno `ApiKey` y `Supabase__Key`.
+Para revisar lo guardado:
+
+```powershell
+dotnet user-secrets list
+```
+
+En Visual Studio también se puede hacer con clic derecho en `ApiDncdCaso` →
+**Administrar secretos de usuario**, que abre un `secrets.json` así:
+
+```json
+{
+  "ApiKeys:GrupoA": "dncd_CLAVE_GENERADA_PARA_A",
+  "ApiKeys:GrupoB": "dncd_CLAVE_GENERADA_PARA_B",
+  "ApiKeys:GrupoC": "dncd_CLAVE_GENERADA_PARA_C",
+  "ApiKeys:GrupoD": "dncd_CLAVE_GENERADA_PARA_NOSOTROS",
+  "Supabase:Key": "CLAVE_DE_SUPABASE"
+}
+```
+
+#### Paso 3. Configurarlas en el servidor (variables de entorno)
+
+En el panel del hosting donde está publicada la API (sección *Environment variables*, *App
+settings* o similar), crear estas variables (doble guion bajo `__` en lugar de `:`) y reiniciar
+la API:
+
+| Variable | Valor |
+|---|---|
+| `ApiKeys__GrupoA` | clave del grupo A |
+| `ApiKeys__GrupoB` | clave del grupo B |
+| `ApiKeys__GrupoC` | clave del grupo C |
+| `ApiKeys__GrupoD` | nuestra clave de pruebas |
+| `Supabase__Key` | clave de Supabase |
+
+#### Paso 4. Entregar las claves
+
+Enviar a cada grupo **solo su clave**, por un canal privado (WhatsApp, Teams, correo), junto con
+la URL pública y el endpoint `GET /api/casos?cedula=`. Nunca en el repositorio ni en capturas.
+
+#### Cambiar o revocar la clave de un grupo
+
+- **Cambiarla:** generar una nueva (paso 1), reemplazarla con `dotnet user-secrets set` (o en la
+  variable del servidor), reiniciar la API y enviarla al grupo. La anterior deja de funcionar.
+- **Revocarla:** dejar el valor vacío. Una clave vacía queda desactivada:
+  ```powershell
+  dotnet user-secrets remove "ApiKeys:GrupoB"
+  ```
+- **Agregar otro cliente** (por ejemplo, el docente): añadir otra entrada, como
+  `ApiKeys:Docente`. No hay que cambiar código.
+
+#### Compatibilidad con la clave única anterior
+
+La API también sigue aceptando la clave única `ApiKey` (variable de entorno `ApiKey`), y en el log
+aparece como `ClaveUnica`. Cuando todos los grupos tengan su clave propia, borrarla para que deje de
+funcionar:
+
+```powershell
+dotnet user-secrets remove "ApiKey"
+```
+
+En el servidor, eliminar la variable de entorno `ApiKey`.
 
 ### Ejecutarla en local
 
@@ -508,7 +613,8 @@ pruebas y recorrer estos archivos por su cuenta.
 | Firefox muestra *"Warning: Potential Security Risk"* en `https://localhost:7030` | Firefox no confía en el certificado de desarrollo de .NET | **Advanced → Accept the Risk and Continue**, o usar Edge/Chrome tras `dotnet dev-certs https --trust` |
 | Al presionar F5 se abre una ventana de escritorio o Swagger | Está elegida otra configuración de VS Code | Elegir **"Blazor Consulta Integrada"** (ver [sección 5](#vs-code)) |
 | Error de certificado HTTPS en local | Certificado de desarrollo no confiable | `dotnet dev-certs https --trust` |
-| La API del Grupo D responde 503 | No tiene `ApiKey` configurada | Ver [sección 7](#configurar-las-claves-de-nuestra-api) |
+| La API del Grupo D responde 503 | No tiene ninguna API Key configurada | Ver [sección 7](#api-keys-de-nuestra-api-una-por-grupo) |
+| Un grupo recibe 401 de nuestra API | Su clave no coincide, tiene espacios o fue revocada | Revisar `ApiKeys:GrupoX` con `dotnet user-secrets list` (o la variable del servidor) |
 
 ### 10.1 Smart App Control
 
