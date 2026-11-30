@@ -16,3 +16,6 @@ publish/
 appsettings.*.local.json
 *.env
 .env
+
+# Configuración guardada desde la página "Configuración de APIs" (contiene API Keys)
+App_Data/

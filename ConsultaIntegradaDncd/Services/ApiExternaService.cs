@@ -12,6 +12,7 @@ namespace ConsultaIntegradaDncd.Services;
 /// </summary>
 public class ApiExternaService
 {
+    public const string NombreCliente = "ApiExterna";
     private static readonly JsonSerializerOptions JsonOpciones = new() { PropertyNameCaseInsensitive = true };
 
     private readonly IHttpClientFactory _httpClientFactory;
@@ -23,8 +24,32 @@ public class ApiExternaService
         _logger = logger;
     }
 
+    /// <summary>
+    /// Consulta una fuente. La cédula puede venir con o sin guiones: se envía en el formato
+    /// configurado para esa API. En modo "Automatico" se prueba primero sin guiones y, si la
+    /// API no encuentra registros (o rechaza el formato con 400), se repite con guiones.
+    /// </summary>
     public async Task<ResultadoFuente> ConsultarAsync(string clave, ApiExternaOptions api, string cedula,
                                                       CancellationToken ct = default)
+    {
+        var cronometro = Stopwatch.StartNew();
+        var formatos = CedulaValidator.FormatosAProbar(cedula, api.FormatoCedula);
+        ResultadoFuente resultado = null!;
+
+        for (int i = 0; i < formatos.Count; i++)
+        {
+            resultado = await ConsultarConValorAsync(clave, api, formatos[i], ct);
+            bool hayOtroFormato = i < formatos.Count - 1;
+            bool probarOtro = resultado.Estado == EstadoConsulta.SinRegistros || resultado.CodigoHttp == 400;
+            if (!hayOtroFormato || !probarOtro) break;
+        }
+
+        resultado.TiempoMs = cronometro.ElapsedMilliseconds;
+        return resultado;
+    }
+
+    private async Task<ResultadoFuente> ConsultarConValorAsync(string clave, ApiExternaOptions api, string valor,
+                                                              CancellationToken ct)
     {
         var resultado = new ResultadoFuente { Clave = clave, Nombre = api.Nombre, Grupo = api.Grupo };
         var cronometro = Stopwatch.StartNew();
@@ -32,26 +57,28 @@ public class ApiExternaService
         try
         {
             if (!api.EstaConfigurada)
-                return Fallo(resultado, "La API no está configurada (BaseUrl / Endpoint en appsettings.json).");
+                return Fallo(resultado, "La API no está configurada (URL / endpoint). Configúrela en la página \"Configuración de APIs\".");
 
             if (string.IsNullOrWhiteSpace(api.ApiKey))
-                return Fallo(resultado, "No se ha configurado la API Key de esta fuente (user-secrets o variable de entorno).");
+                return Fallo(resultado, "No se ha configurado la API Key de esta fuente (página \"Configuración de APIs\").");
 
-            // URL: {BaseUrl}{Endpoint}?cedula=00100000001
-            var valor = CedulaValidator.Formatear(cedula, api.FormatoCedula);
+            // URL: {BaseUrl}{Endpoint}?cedula=00112345678
             var url = $"{api.BaseUrl.TrimEnd('/')}/{api.Endpoint.TrimStart('/')}" +
                       $"?{Uri.EscapeDataString(api.ParametroCedula)}={Uri.EscapeDataString(valor)}";
 
-            // Cliente con nombre = clave de la fuente (timeout configurado en Program.cs)
-            var client = _httpClientFactory.CreateClient(clave);
+            var client = _httpClientFactory.CreateClient(NombreCliente);
 
-            using var respuesta = await EnviarConReintentosAsync(client, url, api, ct);
+            // Tiempo de espera de ESTA fuente (se puede cambiar en la configuración sin reiniciar)
+            using var limite = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limite.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(api.TimeoutSegundos, 1, 120)));
+
+            using var respuesta = await EnviarConReintentosAsync(client, url, api, limite.Token);
             resultado.CodigoHttp = (int)respuesta.StatusCode;
-            var cuerpo = await respuesta.Content.ReadAsStringAsync(ct);
+            var cuerpo = await respuesta.Content.ReadAsStringAsync(limite.Token);
 
             return ProcesarRespuesta(resultado, respuesta.StatusCode, cuerpo);
         }
-        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             return Fallo(resultado, $"Tiempo de espera agotado ({api.TimeoutSegundos} s). La API no respondió.");
         }

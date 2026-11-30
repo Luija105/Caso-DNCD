@@ -1,0 +1,331 @@
+@page "/configuracion"
+@using ConsultaIntegradaDncd.Configuration
+@using ConsultaIntegradaDncd.Models
+@using ConsultaIntegradaDncd.Services
+@inject ConsultaIntegradaService ConsultaService
+@inject ApiExternaService ApiExterna
+@inject ConfiguracionApisStore Store
+@inject AdminSesionService Admin
+
+<PageTitle>Configuración de APIs · Grupo D</PageTitle>
+
+<div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2 mb-3">
+    <h2 class="h4 mb-0">Configuración de las API de los otros grupos</h2>
+    @if (Admin.Autenticado)
+    {
+        <div class="d-flex align-items-center gap-2">
+            <span class="small text-muted">
+                Sesión: @Admin.Email
+                @if (!string.IsNullOrEmpty(Admin.Rol)) { <span class="badge text-bg-success ms-1">@Admin.Rol</span> }
+            </span>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="Admin.CerrarSesion">Cerrar sesión</button>
+        </div>
+    }
+</div>
+
+@if (!Admin.Configurado)
+{
+    <div class="alert alert-warning">
+        <strong>La configuración está bloqueada.</strong> Falta configurar Supabase en
+        <code>ConsultaIntegradaDncd/appsettings.json</code> (<code>Supabase:Url</code> y <code>Supabase:PublishableKey</code>).
+        Ver README, sección 4.0.
+    </div>
+}
+else if (!Admin.Autenticado)
+{
+    <section class="card shadow-sm config-login">
+        <div class="card-body">
+            <h3 class="h6">Iniciar sesión</h3>
+            <p class="small text-muted">
+                Inicie sesión con su usuario registrado en Supabase para ver y modificar las API Keys de los otros grupos.
+                @if (Admin.RolRequerido is not null)
+                {
+                    <span>Se requiere el rol <strong>@Admin.RolRequerido</strong>.</span>
+                }
+            </p>
+            <form @onsubmit="IniciarSesionAsync" @onsubmit:preventDefault>
+                <label for="email-admin" class="form-label">Correo</label>
+                <input id="email-admin" type="email" class="form-control mb-3" autocomplete="username"
+                       @bind="emailAdmin" @bind:event="oninput" disabled="@(Admin.Bloqueado || entrando)" />
+                <label for="clave-admin" class="form-label">Contraseña</label>
+                <input id="clave-admin" type="password" class="form-control @(errorLogin is null ? "" : "is-invalid")"
+                       autocomplete="current-password" @bind="claveAdmin" @bind:event="oninput" disabled="@(Admin.Bloqueado || entrando)" />
+                @if (errorLogin is not null)
+                {
+                    <div class="invalid-feedback">@errorLogin</div>
+                }
+                <button type="submit" class="btn btn-primary w-100 mt-3" disabled="@(Admin.Bloqueado || entrando || !RendererInfo.IsInteractive)">
+                    @if (entrando) { <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span> }
+                    Entrar
+                </button>
+            </form>
+        </div>
+    </section>
+}
+else
+{
+    <p class="text-muted small">
+        Escriba aquí la URL, el endpoint y la API Key que les entregó cada grupo. Al guardar, los cambios se aplican
+        al instante y quedan guardados en el servidor (<code>@Store.RutaArchivo</code>), por lo que se mantienen al
+        reiniciar o al hospedar la aplicación.
+    </p>
+
+    @* Cédula para el botón "Probar" *@
+    <div class="card shadow-sm mb-3">
+        <div class="card-body d-flex flex-wrap align-items-center gap-2">
+            <label for="cedula-prueba" class="fw-semibold me-1">Cédula para probar:</label>
+            <input id="cedula-prueba" class="form-control font-monospace w-auto" maxlength="20" inputmode="numeric"
+                   value="@cedulaPrueba" @oninput="e => cedulaPrueba = CedulaValidator.Mascara(e.Value?.ToString())" />
+            <span class="small text-muted">El botón <strong>Probar</strong> usa los datos del formulario, aunque todavía no se hayan guardado.</span>
+        </div>
+    </div>
+
+    @foreach (var (clave, api) in editables)
+    {
+        var estado = estadosEdicion[clave];
+        <section class="card shadow-sm fuente-card fuente-@clave.ToLowerInvariant() mb-4">
+            <div class="card-header bg-white d-flex flex-wrap align-items-center gap-2">
+                <span class="fuente-etiqueta">@clave</span>
+                <h3 class="h6 mb-0 me-auto">@api.Nombre (Grupo @api.Grupo)</h3>
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" role="switch" id="activa-@clave" @bind="api.Activa" />
+                    <label class="form-check-label small" for="activa-@clave">@(api.Activa ? "Activa" : "Desactivada")</label>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label" for="nombre-@clave">Nombre visible</label>
+                        <input id="nombre-@clave" class="form-control" @bind="api.Nombre" />
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="grupo-@clave">Grupo</label>
+                        <input id="grupo-@clave" class="form-control" maxlength="3" @bind="api.Grupo" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="formato-@clave">Formato de cédula</label>
+                        <select id="formato-@clave" class="form-select" @bind="api.FormatoCedula">
+                            <option value="Automatico">Automático (prueba ambos)</option>
+                            <option value="SinGuiones">Sin guiones (00100000001)</option>
+                            <option value="ConGuiones">Con guiones (001-0000000-1)</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label" for="url-@clave">URL base</label>
+                        <input id="url-@clave" class="form-control font-monospace" placeholder="https://api-grupo-x.com" @bind="api.BaseUrl" />
+                        @if (!string.IsNullOrWhiteSpace(api.BaseUrl) && !Uri.TryCreate(api.BaseUrl, UriKind.Absolute, out _))
+                        {
+                            <div class="small text-danger mt-1">No es una URL válida (debe empezar por https://).</div>
+                        }
+                        else if (api.BaseUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !api.BaseUrl.Contains("localhost"))
+                        {
+                            <div class="small text-warning-emphasis mt-1">El documento exige HTTPS para las API publicadas.</div>
+                        }
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="endpoint-@clave">Endpoint</label>
+                        <input id="endpoint-@clave" class="form-control font-monospace" placeholder="/api/clientes" @bind="api.Endpoint" />
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="param-@clave">Parámetro</label>
+                        <input id="param-@clave" class="form-control font-monospace" @bind="api.ParametroCedula" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label" for="key-@clave">API Key</label>
+                        <input id="key-@clave" type="password" class="form-control font-monospace" autocomplete="off"
+                               placeholder="@(string.IsNullOrEmpty(api.ApiKey) ? "Sin configurar" : "Configurada (…" + Ultimos(api.ApiKey) + "). Escriba otra para reemplazarla")"
+                               @bind="estado.NuevaApiKey" disabled="@estado.BorrarApiKey" />
+                        @if (!string.IsNullOrEmpty(api.ApiKey))
+                        {
+                            <div class="form-check mt-1">
+                                <input class="form-check-input" type="checkbox" id="borrar-@clave" @bind="estado.BorrarApiKey" />
+                                <label class="form-check-label small" for="borrar-@clave">Borrar la clave guardada</label>
+                            </div>
+                        }
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="header-@clave">Encabezado</label>
+                        <input id="header-@clave" class="form-control font-monospace" @bind="api.HeaderApiKey" />
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label" for="timeout-@clave">Espera (s)</label>
+                        <input id="timeout-@clave" type="number" min="1" max="120" class="form-control" @bind="api.TimeoutSegundos" />
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label" for="reint-@clave">Reintentos</label>
+                        <input id="reint-@clave" type="number" min="0" max="3" class="form-control" @bind="api.Reintentos" />
+                    </div>
+                </div>
+
+                <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@estado.Probando" @onclick="() => ProbarAsync(clave)">
+                        @if (estado.Probando) { <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span> }
+                        Probar
+                    </button>
+                    <span class="small text-muted font-monospace text-break">@VistaUrl(api)</span>
+                </div>
+
+                @if (estado.Prueba is not null)
+                {
+                    var p = estado.Prueba;
+                    <div class="alert @(p.Estado == EstadoConsulta.Error ? "alert-danger" : p.Estado == EstadoConsulta.ConRegistros ? "alert-success" : "alert-secondary") mt-3 mb-0 py-2">
+                        <strong>@(p.Estado switch { EstadoConsulta.ConRegistros => "Conexión correcta", EstadoConsulta.SinRegistros => "Conexión correcta", _ => "Falló" })</strong>
+                        @if (p.CodigoHttp is not null) { <span> · HTTP @p.CodigoHttp</span> }
+                        · @p.TiempoMs ms — @p.Mensaje
+                    </div>
+                }
+            </div>
+        </section>
+    }
+
+    <div class="config-guardar shadow">
+        <div class="container-xl d-flex flex-wrap align-items-center gap-2">
+            @if (mensajeGuardado is not null)
+            {
+                <span class="small @(guardadoExitoso ? "text-success" : "text-danger") me-auto">@mensajeGuardado</span>
+            }
+            else
+            {
+                <span class="small text-muted me-auto">Los cambios no se aplican hasta guardar.</span>
+            }
+            <button class="btn btn-outline-secondary" @onclick="Cargar" disabled="@guardando">Descartar cambios</button>
+            <button class="btn btn-primary" @onclick="GuardarAsync" disabled="@guardando">
+                @if (guardando) { <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span> }
+                Guardar configuración
+            </button>
+        </div>
+    </div>
+}
+
+@code {
+    private string? emailAdmin;
+    private string? claveAdmin;
+    private string? errorLogin;
+    private bool entrando;
+
+    private Dictionary<string, ApiExternaOptions> editables = new();
+    private Dictionary<string, EstadoEdicion> estadosEdicion = new();
+    private string cedulaPrueba = "001-1234567-8";
+    private bool guardando;
+    private string? mensajeGuardado;
+    private bool guardadoExitoso;
+
+    private sealed class EstadoEdicion
+    {
+        public string? NuevaApiKey { get; set; }
+        public bool BorrarApiKey { get; set; }
+        public bool Probando { get; set; }
+        public ResultadoFuente? Prueba { get; set; }
+    }
+
+    protected override void OnInitialized() => Cargar();
+
+    // Inicia sesión con Supabase Auth y exige el rol de administrador
+    private async Task IniciarSesionAsync()
+    {
+        entrando = true;
+        try
+        {
+            errorLogin = await Admin.IniciarSesionAsync(emailAdmin, claveAdmin);
+            if (errorLogin is null) Cargar();
+        }
+        finally
+        {
+            claveAdmin = null;
+            entrando = false;
+        }
+    }
+
+    // Copia editable de la configuración actual
+    private void Cargar()
+    {
+        editables = ConsultaService.TodasLasFuentes.ToDictionary(f => f.Key, f => f.Value.Clonar());
+        estadosEdicion = editables.Keys.ToDictionary(k => k, _ => new EstadoEdicion());
+        mensajeGuardado = null;
+    }
+
+    // Opciones como quedarían al guardar (aplica la clave nueva o el borrado)
+    private ApiExternaOptions ConCambios(string clave)
+    {
+        var api = editables[clave].Clonar();
+        var e = estadosEdicion[clave];
+        if (e.BorrarApiKey) api.ApiKey = string.Empty;
+        else if (!string.IsNullOrWhiteSpace(e.NuevaApiKey)) api.ApiKey = e.NuevaApiKey.Trim();
+        return api;
+    }
+
+    private async Task ProbarAsync(string clave)
+    {
+        var e = estadosEdicion[clave];
+        var error = CedulaValidator.Validar(cedulaPrueba);
+        if (error is not null)
+        {
+            e.Prueba = new ResultadoFuente { Estado = EstadoConsulta.Error, Mensaje = error };
+            return;
+        }
+
+        e.Probando = true;
+        try
+        {
+            e.Prueba = await ApiExterna.ConsultarAsync(clave, ConCambios(clave), cedulaPrueba);
+        }
+        finally
+        {
+            e.Probando = false;
+        }
+    }
+
+    private async Task GuardarAsync()
+    {
+        mensajeGuardado = null;
+        var final = editables.Keys.ToDictionary(k => k, ConCambios);
+
+        var errores = new List<string>();
+        foreach (var (clave, api) in final)
+        {
+            if (!string.IsNullOrWhiteSpace(api.BaseUrl) &&
+                (!Uri.TryCreate(api.BaseUrl.Trim(), UriKind.Absolute, out var uri) || (uri.Scheme != "https" && uri.Scheme != "http")))
+                errores.Add($"{clave}: la URL no es válida.");
+            if (string.IsNullOrWhiteSpace(api.Nombre)) errores.Add($"{clave}: falta el nombre.");
+            if (string.IsNullOrWhiteSpace(api.ParametroCedula)) errores.Add($"{clave}: falta el parámetro.");
+            if (string.IsNullOrWhiteSpace(api.HeaderApiKey)) errores.Add($"{clave}: falta el encabezado.");
+            api.TimeoutSegundos = Math.Clamp(api.TimeoutSegundos, 1, 120);
+            api.Reintentos = Math.Clamp(api.Reintentos, 0, 3);
+        }
+        if (errores.Count > 0)
+        {
+            guardadoExitoso = false;
+            mensajeGuardado = string.Join(" ", errores);
+            return;
+        }
+
+        guardando = true;
+        try
+        {
+            await Store.GuardarAsync(final);
+            Cargar();
+            guardadoExitoso = true;
+            mensajeGuardado = $"Configuración guardada a las {DateTime.Now:HH:mm:ss}. Ya se usa en las consultas.";
+        }
+        catch (Exception ex)
+        {
+            guardadoExitoso = false;
+            mensajeGuardado = $"No se pudo guardar: {ex.Message}";
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private static string Ultimos(string clave) => clave.Length <= 4 ? "****" : clave[^4..];
+
+    private string VistaUrl(ApiExternaOptions api) =>
+        api.EstaConfigurada
+            ? $"GET {api.BaseUrl.TrimEnd('/')}/{api.Endpoint.TrimStart('/')}?{api.ParametroCedula}=" +
+              string.Join("  (si no hay registros: ", CedulaValidator.FormatosAProbar(cedulaPrueba ?? "", api.FormatoCedula)) +
+              (CedulaValidator.FormatosAProbar(cedulaPrueba ?? "", api.FormatoCedula).Count > 1 ? ")" : "")
+            : "Complete la URL y el endpoint.";
+}

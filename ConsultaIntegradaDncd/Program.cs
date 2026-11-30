@@ -10,22 +10,38 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 // ── Configuración de las API externas ───────────────────────────────
-// URLs en appsettings.json; API Keys en user-secrets / variables de entorno.
-var seccionApis = builder.Configuration.GetSection(ApisExternasOptions.Seccion);
-builder.Services.Configure<ApisExternasOptions>(seccionApis);
+// Valores base en appsettings.json / user-secrets / variables de entorno, y encima lo que se
+// guarda desde la página "Configuración de APIs" (archivo apis-externas.json en el servidor).
+var directorioDatos = ConfiguracionApisStore.ObtenerDirectorio(builder.Configuration, builder.Environment.ContentRootPath);
+Directory.CreateDirectory(directorioDatos);
+builder.Configuration.AddJsonFile(Path.Combine(directorioDatos, ConfiguracionApisStore.NombreArchivo),
+                                  optional: true, reloadOnChange: true);
 
-// Un HttpClient con nombre por cada fuente, con su propio tiempo de espera.
-foreach (var fuente in seccionApis.GetChildren())
-{
-    var timeout = fuente.GetValue<int?>(nameof(ApiExternaOptions.TimeoutSegundos)) ?? 10;
-    builder.Services.AddHttpClient(fuente.Key, c => c.Timeout = TimeSpan.FromSeconds(timeout));
-}
+builder.Services.Configure<ApisExternasOptions>(builder.Configuration.GetSection(ApisExternasOptions.Seccion));
+
+// Un solo HttpClient para las API externas; el tiempo de espera de cada fuente se aplica
+// por solicitud en ApiExternaService (así se puede cambiar sin reiniciar).
+builder.Services.AddHttpClient(ApiExternaService.NombreCliente, c => c.Timeout = Timeout.InfiniteTimeSpan);
+
+builder.Services.AddSingleton<ConfiguracionApisStore>();
+
+// Inicio de sesión de administradores con Supabase Auth (rol en app_metadata.rol)
+builder.Services.AddHttpClient(SupabaseAuthService.NombreCliente, c => c.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddScoped<SupabaseAuthService>();
+builder.Services.AddScoped<AdminSesionService>();
+
+// Cliente de NUESTRA API (Grupo D) para la página de gestión de casos
+builder.Services.AddHttpClient(DncdCasosService.NombreCliente, c =>
+    c.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("ApiDncd:TimeoutSegundos") ?? 10));
+builder.Services.AddScoped<DncdCasosService>();
 
 builder.Services.AddScoped<ApiExternaService>();
 builder.Services.AddScoped<ConsultaIntegradaService>();
 builder.Services.AddScoped<HistorialConsultasService>();
 
 var app = builder.Build();
+
+app.Services.GetRequiredService<ConfiguracionApisStore>().Inicializar(directorioDatos);
 
 if (!app.Environment.IsDevelopment())
 {

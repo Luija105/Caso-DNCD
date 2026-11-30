@@ -1,12 +1,17 @@
 ﻿@inherits LayoutComponentBase
 
 <header class="app-header">
-    <div class="container-xl d-flex align-items-center gap-3 py-3">
+    <div class="container-xl d-flex flex-wrap align-items-center gap-3 py-3">
         <div class="app-logo" aria-hidden="true">D</div>
-        <div>
+        <div class="me-auto">
             <h1 class="app-title">Sistema de Consulta Integrada</h1>
             <p class="app-subtitle">Grupo D · Casos DNCD — Lenguaje de Programación (proyecto académico, datos ficticios)</p>
         </div>
+        <nav class="app-nav" aria-label="Secciones">
+            <NavLink href="" Match="NavLinkMatch.All">Consulta integrada</NavLink>
+            <NavLink href="casos">Gestión de casos DNCD</NavLink>
+            <NavLink href="configuracion">Configuración de APIs</NavLink>
+        </nav>
     </div>
 </header>
 

@@ -93,3 +93,25 @@ body { background: #f3f5f8; }
 .detalle-lista dt { font-weight: 600; color: #3d4955; }
 .detalle-lista dt, .detalle-lista dd { padding-top: .45rem; padding-bottom: .45rem; margin: 0; border-bottom: 1px solid #eef1f5; }
 .detalle-lista dd { word-break: break-word; }
+
+/* Navegación del encabezado */
+.app-nav { display: flex; gap: .25rem; flex-wrap: wrap; }
+.app-nav a {
+    color: #dce7f3; text-decoration: none; padding: .4rem .8rem; border-radius: 999px; font-size: .9rem;
+}
+.app-nav a:hover { background: rgba(255,255,255,.12); color: #fff; }
+.app-nav a.active { background: #fff; color: #0b2a4a; font-weight: 600; }
+
+/* Gestión de casos */
+.caso-item { border: 1px solid #e3e8ef; border-left: 5px solid #8a97a8; border-radius: .5rem; padding: .75rem 1rem; background: #fff; }
+.estado-abierto { border-color: #1f77b4; color: #1f5f8f; }
+.estado-proceso { border-color: #c77700; color: #8a5300; }
+.estado-cerrado { border-color: #198754; color: #146c43; }
+
+/* Configuración de APIs */
+.config-login { max-width: 420px; }
+.config-guardar {
+    position: sticky; bottom: 0; z-index: 5; background: #fff; border-top: 1px solid #dfe5ec;
+    padding: .75rem 0; margin: 0 -1rem;
+}
+.config-guardar .container-xl { padding: 0 1rem; }

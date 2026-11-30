@@ -1,0 +1,359 @@
+@page "/casos"
+@using ConsultaIntegradaDncd.Models
+@using ConsultaIntegradaDncd.Services
+@inject DncdCasosService CasosService
+
+<PageTitle>Casos DNCD · Grupo D</PageTitle>
+
+<div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2 mb-3">
+    <h2 class="h4 mb-0">Gestión de casos DNCD</h2>
+    <span class="text-muted small">Administra los expedientes de nuestra API (Grupo D)</span>
+</div>
+
+@if (!CasosService.EstaConfigurada)
+{
+    <div class="alert alert-warning">
+        La API DNCD no está configurada. Defina <code>ApiDncd:BaseUrl</code> en <code>appsettings.json</code>
+        y la clave de GrupoD con <code>dotnet user-secrets set "ApiDncd:ApiKey" "…"</code>. Ver README, sección 7.
+    </div>
+}
+
+<div class="row g-4">
+    @* ── Registrar un caso ── *@
+    <div class="col-12 col-xl-5">
+        <section class="card shadow-sm h-100">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <h3 class="h6 mb-0">Registrar nuevo caso</h3>
+                @if (siguienteExpediente is not null)
+                {
+                    <span class="small text-muted">Se asignará <span class="badge text-bg-primary font-monospace">@siguienteExpediente</span></span>
+                }
+            </div>
+            <div class="card-body">
+                <EditForm Model="nuevoCaso" OnValidSubmit="CrearAsync" FormName="nuevo-caso">
+                    <DataAnnotationsValidator />
+
+                    <div class="mb-3">
+                        <label for="nombre" class="form-label">Nombre del ciudadano</label>
+                        <InputText id="nombre" class="form-control" @bind-Value="nuevoCaso.NombreCiudadano" disabled="@guardando" />
+                        <ValidationMessage For="() => nuevoCaso.NombreCiudadano" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="documento" class="form-label">Cédula</label>
+                        <input id="documento" class="form-control font-monospace" placeholder="001-1234567-8"
+                               maxlength="20" inputmode="numeric" autocomplete="off" disabled="@guardando"
+                               value="@nuevoCaso.DocumentoIdentidad"
+                               @oninput="e => nuevoCaso.DocumentoIdentidad = CedulaValidator.Mascara(e.Value?.ToString())" />
+                        <ValidationMessage For="() => nuevoCaso.DocumentoIdentidad" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="tipo" class="form-label">Tipo de caso</label>
+                        <InputText id="tipo" class="form-control" list="tipos-caso" @bind-Value="nuevoCaso.TipoCaso" disabled="@guardando" />
+                        <datalist id="tipos-caso">
+                            @foreach (var tipo in TiposSugeridos)
+                            {
+                                <option value="@tipo"></option>
+                            }
+                        </datalist>
+                        <ValidationMessage For="() => nuevoCaso.TipoCaso" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="descripcion" class="form-label">Descripción</label>
+                        <InputTextArea id="descripcion" class="form-control" rows="4" @bind-Value="nuevoCaso.Descripcion" disabled="@guardando" />
+                        <ValidationMessage For="() => nuevoCaso.Descripcion" />
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100" disabled="@(guardando || !RendererInfo.IsInteractive)">
+                        @if (guardando)
+                        {
+                            <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span><span>Guardando…</span>
+                        }
+                        else
+                        {
+                            <span>Registrar caso</span>
+                        }
+                    </button>
+                </EditForm>
+
+                @if (mensajeCreacion is not null)
+                {
+                    <div class="alert @(creacionExitosa ? "alert-success" : "alert-danger") mt-3 mb-0" role="status">
+                        @mensajeCreacion
+                        @if (creacionExitosa && cedulaCreada is not null)
+                        {
+                            <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline"
+                                    @onclick="() => VerCasosDeAsync(cedulaCreada)">Ver todos los casos de esta cédula</button>
+                        }
+                    </div>
+                }
+            </div>
+        </section>
+    </div>
+
+    @* ── Buscar, cambiar estado y eliminar ── *@
+    <div class="col-12 col-xl-7">
+        <section class="card shadow-sm h-100">
+            <div class="card-header bg-white"><h3 class="h6 mb-0">Buscar casos por cédula o expediente</h3></div>
+            <div class="card-body">
+                <form class="row g-2 mb-3" @onsubmit="BuscarAsync" @onsubmit:preventDefault>
+                    <div class="col">
+                        <input class="form-control @(errorBusqueda is null ? "" : "is-invalid")" placeholder="001-1234567-8 o EXP-2026-001"
+                               maxlength="20" autocomplete="off" disabled="@buscando"
+                               value="@textoBusqueda" @oninput="e => textoBusqueda = MascaraBusqueda(e.Value?.ToString())" />
+                        @if (errorBusqueda is not null)
+                        {
+                            <div class="invalid-feedback">@errorBusqueda</div>
+                        }
+                    </div>
+                    <div class="col-auto">
+                        <button type="submit" class="btn btn-outline-primary" disabled="@(buscando || !RendererInfo.IsInteractive)">
+                            @if (buscando) { <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> }
+                            else { <span>Buscar</span> }
+                        </button>
+                    </div>
+                </form>
+
+                @if (mensajeOperacion is not null)
+                {
+                    <div class="alert @(operacionExitosa ? "alert-success" : "alert-danger") py-2" role="status">@mensajeOperacion</div>
+                }
+
+                @if (casos is not null)
+                {
+                    @if (casos.Count == 0)
+                    {
+                        <div class="alert alert-secondary mb-0">No hay casos registrados para <strong>@ultimaBusqueda</strong>.</div>
+                    }
+                    else
+                    {
+                        <p class="small text-muted mb-2">
+                            <strong>@casos.Count</strong> caso(s) para <span class="font-monospace">@ultimaBusqueda</span>
+                            @if (casos.Count > 1) { <span>· @casos.Select(c => c.NombreCiudadano).Distinct().Count() persona(s)</span> }
+                        </p>
+                        <div class="vstack gap-3">
+                            @foreach (var caso in casos)
+                            {
+                                <article class="caso-item">
+                                    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                                        <div>
+                                            <span class="badge text-bg-dark font-monospace">@caso.NumeroExpediente</span>
+                                            <span class="fw-semibold ms-1">@caso.TipoCaso</span>
+                                            <div class="small text-muted mt-1">
+                                                @caso.NombreCiudadano · <span class="font-monospace">@caso.DocumentoIdentidad</span> · @caso.Fecha
+                                            </div>
+                                        </div>
+                                        <select @key="(caso.Id, versionEstados)"
+                                                class="form-select form-select-sm w-auto estado-@ClaseEstado(caso.Estado)"
+                                                aria-label="Estado del caso @caso.NumeroExpediente"
+                                                value="@caso.Estado" disabled="@(idOcupado == caso.Id)"
+                                                @onchange="e => CambiarEstadoAsync(caso, e.Value?.ToString())">
+                                            @foreach (var estado in Estados)
+                                            {
+                                                <option value="@estado">@estado</option>
+                                            }
+                                        </select>
+                                    </div>
+                                    <p class="mb-2 mt-2">@caso.Descripcion</p>
+                                    <div class="d-flex justify-content-end gap-2">
+                                        @if (idConfirmarEliminar == caso.Id)
+                                        {
+                                            <span class="small align-self-center">¿Eliminar @caso.NumeroExpediente? No se puede deshacer.</span>
+                                            <button type="button" class="btn btn-sm btn-danger" disabled="@(idOcupado == caso.Id)"
+                                                    @onclick="() => EliminarAsync(caso)">Sí, eliminar</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary"
+                                                    @onclick="() => idConfirmarEliminar = null">Cancelar</button>
+                                        }
+                                        else
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-danger"
+                                                    @onclick="() => idConfirmarEliminar = caso.Id">Eliminar</button>
+                                        }
+                                    </div>
+                                </article>
+                            }
+                        </div>
+                    }
+                }
+            </div>
+        </section>
+    </div>
+</div>
+
+@code {
+    private static readonly string[] Estados = { "Abierto", "En proceso", "Cerrado" };
+    private static readonly string[] TiposSugeridos =
+    {
+        "Investigación de Sustancias", "Control Fronterizo", "Denuncia Ciudadana", "Operativo Conjunto",
+        "Seguridad Portuaria", "Tráfico de drogas", "Posesión de drogas", "Consumo"
+    };
+
+    private NuevoCasoForm nuevoCaso = new();
+    private string? siguienteExpediente;
+    private bool guardando;
+    private string? mensajeCreacion;
+    private bool creacionExitosa;
+    private string? cedulaCreada;
+
+    private string? textoBusqueda;
+    private string? ultimaBusqueda;
+    private string? errorBusqueda;
+    private bool buscando;
+    private List<CasoDncd>? casos;
+
+    private string? mensajeOperacion;
+    private bool operacionExitosa;
+    private int? idOcupado;
+    private int? idConfirmarEliminar;
+    private int versionEstados;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (CasosService.EstaConfigurada && RendererInfo.IsInteractive)
+            await CargarSiguienteExpedienteAsync();
+    }
+
+    private async Task CargarSiguienteExpedienteAsync()
+    {
+        var r = await CasosService.SiguienteExpedienteAsync();
+        siguienteExpediente = r.Exito ? r.Datos : null;
+    }
+
+    // POST: la API asigna el siguiente número de expediente de la secuencia
+    private async Task CrearAsync()
+    {
+        guardando = true;
+        mensajeCreacion = null;
+        try
+        {
+            var r = await CasosService.CrearAsync(nuevoCaso);
+            creacionExitosa = r.Exito;
+            if (r.Exito)
+            {
+                mensajeCreacion = $"Caso {r.Datos?.NumeroExpediente} registrado para {r.Datos?.NombreCiudadano}.";
+                cedulaCreada = r.Datos?.DocumentoIdentidad;
+                nuevoCaso = new NuevoCasoForm();
+                await CargarSiguienteExpedienteAsync();
+                if (cedulaCreada is not null && ultimaBusqueda is not null &&
+                    CedulaValidator.Normalizar(ultimaBusqueda) == CedulaValidator.Normalizar(cedulaCreada))
+                    await VerCasosDeAsync(cedulaCreada);
+            }
+            else
+            {
+                mensajeCreacion = r.Mensaje;
+            }
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private async Task VerCasosDeAsync(string cedula)
+    {
+        textoBusqueda = cedula;
+        await BuscarAsync();
+    }
+
+    // GET: muestra todos los casos de la cédula
+    private async Task BuscarAsync()
+    {
+        mensajeOperacion = null;
+        idConfirmarEliminar = null;
+        var texto = textoBusqueda?.Trim() ?? string.Empty;
+        bool esExpediente = System.Text.RegularExpressions.Regex.IsMatch(texto, @"^EXP-\d{4}-\d+$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        errorBusqueda = esExpediente ? null : CedulaValidator.Validar(texto);
+        if (errorBusqueda is not null)
+        {
+            casos = null;
+            return;
+        }
+
+        buscando = true;
+        try
+        {
+            var r = await CasosService.BuscarAsync(texto);
+            ultimaBusqueda = esExpediente ? texto.ToUpperInvariant() : CedulaValidator.ConGuiones(texto);
+            if (r.Exito)
+            {
+                casos = r.Datos ?? new();
+            }
+            else
+            {
+                casos = null;
+                operacionExitosa = false;
+                mensajeOperacion = r.Mensaje;
+            }
+        }
+        finally
+        {
+            buscando = false;
+        }
+    }
+
+    // PATCH: cambia el estado del caso
+    private async Task CambiarEstadoAsync(CasoDncd caso, string? estado)
+    {
+        if (string.IsNullOrWhiteSpace(estado) || estado == caso.Estado) return;
+
+        idOcupado = caso.Id;
+        try
+        {
+            var r = await CasosService.CambiarEstadoAsync(caso.Id, estado);
+            operacionExitosa = r.Exito;
+            mensajeOperacion = r.Mensaje;
+            if (r.Exito && r.Datos is not null)
+                caso.Estado = r.Datos.Estado;
+            else
+                versionEstados++;   // vuelve a dibujar el selector con el estado real
+
+        }
+        finally
+        {
+            idOcupado = null;
+        }
+    }
+
+    // DELETE: elimina el caso después de confirmar
+    private async Task EliminarAsync(CasoDncd caso)
+    {
+        idOcupado = caso.Id;
+        try
+        {
+            var r = await CasosService.EliminarAsync(caso.Id);
+            operacionExitosa = r.Exito;
+            mensajeOperacion = r.Mensaje;
+            if (r.Exito)
+            {
+                casos?.Remove(caso);
+                idConfirmarEliminar = null;
+                await CargarSiguienteExpedienteAsync();
+            }
+        }
+        finally
+        {
+            idOcupado = null;
+        }
+    }
+
+    // La búsqueda acepta cédula o expediente: si empieza con letras (EXP-…) se deja tal cual
+    // en mayúsculas; si son números se aplica la máscara de cédula.
+    private static string MascaraBusqueda(string? texto)
+    {
+        texto ??= string.Empty;
+        return texto.TrimStart().Length > 0 && char.IsLetter(texto.TrimStart()[0])
+            ? texto.ToUpperInvariant()
+            : CedulaValidator.Mascara(texto);
+    }
+
+    private static string ClaseEstado(string estado) => estado switch
+    {
+        "Cerrado" => "cerrado",
+        "En proceso" => "proceso",
+        _ => "abierto"
+    };
+}

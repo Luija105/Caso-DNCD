@@ -22,8 +22,11 @@ public class ApiExternaOptions
     /// <summary>Nombre del parámetro de consulta (normalmente "cedula").</summary>
     public string ParametroCedula { get; set; } = "cedula";
 
-    /// <summary>"SinGuiones" (00100000001) o "ConGuiones" (001-0000000-1).</summary>
-    public string FormatoCedula { get; set; } = "SinGuiones";
+    /// <summary>
+    /// Cómo se envía la cédula: "Automatico" (prueba 00100000001 y, si no hay registros,
+    /// 001-0000000-1), "SinGuiones" o "ConGuiones".
+    /// </summary>
+    public string FormatoCedula { get; set; } = "Automatico";
 
     /// <summary>Nombre del encabezado HTTP que transporta la clave.</summary>
     public string HeaderApiKey { get; set; } = "X-API-Key";
@@ -37,8 +40,15 @@ public class ApiExternaOptions
     /// <summary>Reintentos ante fallos transitorios (conexión, 502, 503, 504).</summary>
     public int Reintentos { get; set; } = 1;
 
+    /// <summary>Si es false, la fuente no se consulta (útil durante las pruebas).</summary>
+    public bool Activa { get; set; } = true;
+
     public bool EstaConfigurada =>
-        Uri.TryCreate(BaseUrl, UriKind.Absolute, out _) && !string.IsNullOrWhiteSpace(Endpoint);
+        Uri.TryCreate(BaseUrl, UriKind.Absolute, out var uri) &&
+        (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) &&
+        !string.IsNullOrWhiteSpace(Endpoint);
+
+    public ApiExternaOptions Clonar() => (ApiExternaOptions)MemberwiseClone();
 }
 
 /// <summary>

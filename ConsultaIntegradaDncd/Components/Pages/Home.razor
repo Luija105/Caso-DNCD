@@ -11,17 +11,27 @@
 <section class="card shadow-sm mb-4">
     <div class="card-body">
         <h2 class="h5 mb-1">Consultar por número de cédula</h2>
-        <p class="text-muted small mb-3">
-            Se consultarán simultáneamente las API de:
-            @string.Join(", ", ConsultaService.Fuentes.Select(f => $"{f.Value.Nombre} (Grupo {f.Value.Grupo})")).
-        </p>
+        @if (ConsultaService.Fuentes.Count == 0)
+        {
+            <div class="alert alert-warning small py-2">
+                No hay ninguna API activa. Actívelas en <a href="configuracion">Configuración de APIs</a>.
+            </div>
+        }
+        else
+        {
+            <p class="text-muted small mb-3">
+                Se consultarán simultáneamente las API de:
+                @string.Join(", ", ConsultaService.Fuentes.Select(f => $"{f.Value.Nombre} (Grupo {f.Value.Grupo})")).
+                <a href="configuracion" class="ms-1">Configurar</a>
+            </p>
+        }
 
         <form class="row g-2 align-items-start" @onsubmit="ConsultarAsync" @onsubmit:preventDefault>
             <div class="col-12 col-md-6 col-lg-5">
                 <label for="cedula" class="visually-hidden">Cédula</label>
                 <input id="cedula" class="form-control form-control-lg @(errorValidacion is null ? "" : "is-invalid")"
-                       placeholder="Ej. 00100000001 o 001-0000000-1" maxlength="13" autocomplete="off"
-                       @bind="cedula" @bind:event="oninput" disabled="@consultando" />
+                       placeholder="Ej. 00112345678 o 001-1234567-8" maxlength="20" autocomplete="off" inputmode="numeric"
+                       value="@cedula" @oninput="e => cedula = CedulaValidator.Mascara(e.Value?.ToString())" disabled="@consultando" />
                 @if (errorValidacion is not null)
                 {
                     <div class="invalid-feedback">@errorValidacion</div>

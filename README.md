@@ -87,14 +87,115 @@ Debe terminar con `0 Error(s)`. Los avisos `CS8618` vienen del proyecto WinForms
 
 ### 3.3 Configurar las claves
 
-Sigan la [sección 4](#4-configurar-las-api-de-los-otros-grupos). Sin las claves, la aplicación
-arranca pero las tres fuentes aparecen con error: *"No se ha configurado la API Key de esta fuente"*.
+Sigan la [sección 4](#4-configurar-las-api-de-los-otros-grupos): lo más fácil es la página
+**"Configuración de APIs"** de la propia app. Sin las claves, la aplicación arranca pero las tres
+fuentes aparecen con error: *"No se ha configurado la API Key de esta fuente"*.
+
+Al consultar una cédula, la app muestra **los expedientes y registros que cada grupo tenga para
+esa cédula**, en una tarjeta por grupo (con "Ver detalle" en cada registro). Para que aparezcan
+datos, la cédula tiene que existir también en las bases de los otros grupos: acuerden con ellos
+cédulas de prueba comunes (sección 8).
 
 ---
 
 ## 4. Configurar las API de los otros grupos
 
-La configuración está dividida en dos partes:
+### 4.0 Desde la aplicación: página "Configuración de APIs" (recomendado)
+
+La forma más fácil es escribir los datos de cada grupo **directamente en la app**, sin tocar
+archivos ni reiniciar.
+
+**Paso 1 · Crear los usuarios en Supabase (una sola vez).** La página muestra y cambia las API Keys
+de los otros grupos, así que solo pueden entrar **usuarios registrados en nuestro Supabase**. Cada
+integrante entra con su propio correo y contraseña.
+
+En Supabase: **Authentication → Users → Add user → Create new user**. Escribir el correo y una
+contraseña, y marcar **Auto Confirm User**. Repetir por cada integrante. Con eso ya pueden entrar.
+
+> No permitan que cualquiera se registre: en *Authentication → Sign In / Providers* dejen
+> desactivado **"Allow new users to sign up"**, para que solo existan los usuarios que ustedes creen.
+
+#### Opcional: exigir además un rol
+
+Por defecto basta con estar registrado (`"RolAdmin": ""` en `appsettings.json`). Si quieren que
+solo entren algunos usuarios, pongan `"RolAdmin": "admin"` y asígnenles el rol:
+
+1. En **SQL Editor**, ejecutar (cambiando los correos):
+
+   ```sql
+   update auth.users
+   set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"rol": "admin"}'
+   where email in ('integrante1@correo.com', 'integrante2@correo.com');
+   ```
+
+2. Para comprobar quién es administrador:
+
+   ```sql
+   select email, raw_app_meta_data ->> 'rol' as rol from auth.users;
+   ```
+
+3. Para quitarle el rol a alguien:
+
+   ```sql
+   update auth.users set raw_app_meta_data = raw_app_meta_data - 'rol'
+   where email = 'integrante@correo.com';
+   ```
+
+**¿Por qué `app_metadata` y no `user_metadata`?** `app_metadata` (`raw_app_meta_data`) solo lo
+puede cambiar el dueño del proyecto desde el panel o con SQL. `user_metadata` lo puede editar
+**cada usuario sobre sí mismo**, así que cualquiera podría darse el rol de admin.
+
+La app se conecta a Supabase Auth con la URL y la clave **publishable** que están en
+`ConsultaIntegradaDncd/appsettings.json` (sección `Supabase`). La clave publishable está pensada
+para ser pública; **nunca** pongan la clave secret en la app Blazor.
+
+**Paso 2 · Configurar.** En el menú del encabezado, **"Configuración de APIs"** → iniciar sesión
+con el correo y la contraseña de Supabase → para cada grupo completar:
+
+| Campo | Ejemplo |
+|---|---|
+| Activa | Desactívela para que esa fuente no se consulte (útil en pruebas) |
+| Nombre visible / Grupo | Datos bancarios / A |
+| URL base | `https://api-grupo-a.onrender.com` |
+| Endpoint / Parámetro | `/api/clientes` / `cedula` |
+| Formato de cédula | **Automático** (recomendado: prueba sin guiones y, si no hay registros, con guiones), Sin guiones (`00112345678`) o Con guiones (`001-1234567-8`) |
+| API Key | La que entregó ese grupo. Se muestra oculta (solo los últimos 4 caracteres); para cambiarla, escriba otra. "Borrar la clave guardada" la elimina. |
+| Encabezado | `X-API-Key` |
+| Espera (s) / Reintentos | 10 / 1 |
+
+**Paso 3 · Probar.** Arriba hay una *"Cédula para probar"* (por ejemplo `001-1234567-8`). El botón
+**Probar** de cada grupo hace una consulta real con los datos del formulario **antes de guardar** y
+muestra *"Conexión correcta"* o el error (401 clave incorrecta, conexión, tiempo agotado…). Debajo
+del botón se ve la URL exacta que se va a llamar.
+
+**Paso 4 · Guardar configuración.** Se aplica **al instante** en la consulta integrada.
+
+#### Dónde se guarda y por qué se mantiene al hospedar
+
+Lo guardado se escribe en el servidor, en `ConsultaIntegradaDncd/App_Data/apis-externas.json`.
+Ese archivo:
+
+- tiene **prioridad** sobre `appsettings.json`, user-secrets y variables de entorno;
+- se mantiene al reiniciar la aplicación;
+- **no se sube a GitHub** (está en `.gitignore`), porque contiene las API Keys.
+
+Algunos hostings gratuitos (Render, Railway, contenedores de Azure…) **borran los archivos en
+cada despliegue nuevo**. En ese caso, configuren un disco o volumen persistente y apunten la
+carpeta de datos a él con la variable de entorno:
+
+```
+Datos__Directorio=/ruta/del/disco/persistente
+```
+
+Si no hay disco persistente, después de cada despliegue hay que volver a guardar la configuración
+desde la página (o definir los valores como variables de entorno, sección 4.3).
+
+---
+
+Las secciones 4.1 a 4.3 explican la **alternativa manual** (archivos y variables de entorno). Lo
+guardado desde la página tiene prioridad sobre ellas.
+
+La configuración manual está dividida en dos partes:
 
 | Qué | Dónde | ¿Se sube a GitHub? |
 |---|---|---|
@@ -113,7 +214,7 @@ Abran `ConsultaIntegradaDncd/appsettings.json` y reemplacen los valores de ejemp
   "BaseUrl": "https://url-real-del-grupo-a",
   "Endpoint": "/api/clientes",
   "ParametroCedula": "cedula",
-  "FormatoCedula": "SinGuiones",
+  "FormatoCedula": "Automatico",
   "HeaderApiKey": "X-API-Key",
   "ApiKey": "",
   "TimeoutSegundos": 10,
@@ -128,7 +229,7 @@ Qué significa cada campo:
 | `BaseUrl` | URL pública del servidor del grupo, con HTTPS y sin `/` al final. |
 | `Endpoint` | Ruta de consulta por cédula, por ejemplo `/api/clientes`. |
 | `ParametroCedula` | Nombre del parámetro en la URL. Normalmente `cedula`. |
-| `FormatoCedula` | `SinGuiones` envía `00100000001`; `ConGuiones` envía `001-0000000-1`. Usen el que espere esa API. |
+| `FormatoCedula` | `Automatico` (por defecto) envía `00112345678` y, si esa API no encuentra registros (o responde 400), repite con `001-1234567-8`. `SinGuiones` / `ConGuiones` envían solo ese formato. |
 | `HeaderApiKey` | Encabezado donde va la clave. Normalmente `X-API-Key`. |
 | `ApiKey` | **Dejar vacío aquí.** Se configura con user-secrets. |
 | `TimeoutSegundos` | Tiempo máximo de espera antes de marcar la fuente como "tiempo agotado". |
@@ -240,6 +341,39 @@ después **"Blazor Consulta Integrada"** (ver [8.1](#81-probar-sin-las-api-de-lo
      registro (expediente, ficha, cuenta…). Se cierra con **Cerrar**, la **✕** o haciendo clic fuera.
    - **Historial** de las consultas de la sesión, con un botón **Ver** para volver a cada resultado.
 
+### Gestión de casos DNCD (`/casos`)
+
+En el encabezado, **"Gestión de casos DNCD"** abre la página para administrar los expedientes de
+**nuestra** API (Grupo D). Usa todos sus endpoints:
+
+| Sección | Qué hace | Endpoint |
+|---|---|---|
+| **Registrar nuevo caso** | Formulario con nombre, cédula, tipo de caso y descripción. Muestra arriba el número que se asignará (*"Se asignará EXP-2026-015"*). Al guardar confirma el expediente creado. | `GET …/siguiente-expediente`, `POST /api/casos` |
+| **Buscar casos** | Por cédula o número de expediente. Muestra **todos** los casos de la cédula, con cuántos son. | `GET /api/casos?cedula=` |
+| **Estado** | Selector en cada caso: Abierto, En proceso, Cerrado. | `PATCH /api/casos/{id}/estado` |
+| **Eliminar** | Pide confirmación antes de borrar. | `DELETE /api/casos/{id}` |
+
+Necesita su propia configuración en `ConsultaIntegradaDncd`: la URL de nuestra API en
+`appsettings.json` y **la clave de GrupoD** (la que tiene permiso de escritura) en user-secrets:
+
+```json
+"ApiDncd": {
+  "BaseUrl": "https://localhost:7237",
+  "ApiKey": "",
+  "TimeoutSegundos": 10
+}
+```
+
+```powershell
+cd ConsultaIntegradaDncd
+```
+```powershell
+dotnet user-secrets set "ApiDncd:ApiKey" "dncd_CLAVE_DE_GRUPOD"
+```
+
+Cuando la API esté publicada, cambiar `BaseUrl` por su URL pública. Para usar esta página hay que
+tener **nuestra API ejecutándose** (configuración "API DNCD" en VS Code).
+
 ---
 
 ## 6. Cómo funciona por dentro
@@ -254,6 +388,12 @@ Navegador ──SignalR──► Blazor Server (ConsultaIntegradaDncd)
                          ├─ Components/Shared/ResumenPanel.razor        ← resumen general
                          ├─ Components/Shared/ResultadoFuenteCard.razor ← resultados por fuente
                          ├─ Components/Shared/DetalleRegistroModal.razor ← detalle de un registro
+                         ├─ Components/Pages/Casos.razor           ← gestión de casos de nuestra API
+                         ├─ Components/Pages/Configuracion.razor   ← URL/clave de cada grupo desde la app
+                         ├─ Services/ConfiguracionApisStore.cs     ← guarda App_Data/apis-externas.json
+                         ├─ Services/SupabaseAuthService.cs        ← inicio de sesión con Supabase Auth
+                         ├─ Services/AdminSesionService.cs         ← sesión para la configuración
+                         ├─ Services/DncdCasosService.cs           ← GET/POST/PATCH/DELETE a nuestra API
                          │
                          ├─ Services/ConsultaIntegradaService.cs ← lanza las 3 consultas con Task.WhenAll
                          ├─ Services/ApiExternaService.cs        ← HttpClient, X-API-Key, errores, JSON
@@ -272,7 +412,9 @@ La lógica de consumo de API está separada de la interfaz: los componentes `.ra
 
 ### Flujo de una consulta
 
-1. `Home.razor` valida la cédula con `CedulaValidator`: debe tener 11 dígitos, con o sin guiones.
+1. `Home.razor` valida la cédula con `CedulaValidator`: debe tener 11 dígitos. `00112345678`,
+   `001-1234567-8`, `001 1234567 8` y `001.1234567.8` son **la misma cédula**. Mientras se escribe,
+   una máscara deja solo números, pone los guiones automáticamente y no permite más de 11 dígitos.
    Si está vacía o es inválida, se muestra el mensaje y **no se llama a ninguna API**.
 2. `ConsultaIntegradaService` inicia las tres consultas a la vez y espera a que terminen con
    `Task.WhenAll`. El tiempo total es aproximadamente el de la API más lenta, no la suma.
@@ -341,7 +483,111 @@ X-API-Key: <clave que entregamos a los otros grupos>
 - Sin clave o con clave incorrecta → `401`.
 - Sin registros → `200` con `totalRegistros: 0` y `data: []`.
 - Si el servidor no tiene ninguna API Key configurada → `503` (no responde datos sin protección).
+- Si la cédula tiene **varios casos**, los devuelve todos, del más antiguo al más reciente.
 - Documentación interactiva en `/swagger` (botón **Authorize** para poner la clave).
+
+### Todos los endpoints
+
+| Método y ruta | Qué hace | Quién puede usarlo |
+|---|---|---|
+| `GET /api/casos?cedula=…` | Todos los casos de una cédula (o el de un expediente `EXP-AAAA-NNN`) | Cualquier clave válida |
+| `GET /api/casos/siguiente-expediente` | Número que recibirá el próximo caso (vista previa) | Cualquier clave válida |
+| `POST /api/casos` | Crea un caso; **la API asigna el número de expediente** | Solo `ClientesConEscritura` |
+| `PATCH /api/casos/{id}/estado` | Cambia el estado: `Abierto`, `En proceso` o `Cerrado` | Solo `ClientesConEscritura` |
+| `DELETE /api/casos/{id}` | Elimina un caso | Solo `ClientesConEscritura` |
+
+Los demás grupos solo pueden **consultar**: si intentan crear, modificar o eliminar reciben `403`.
+Quién puede escribir se define en `ApiDncdCaso/appsettings.json`:
+
+```json
+"ClientesConEscritura": [ "GrupoD", "ClaveUnica" ]
+```
+
+(`ClaveUnica` es la clave única anterior; quítenla de la lista cuando ya no se use.)
+
+#### Crear un caso
+
+```
+POST /api/casos
+X-API-Key: <clave de GrupoD>
+Content-Type: application/json
+
+{
+  "nombre_ciudadano": "Juan Pérez",
+  "documento_identidad": "00112345678",
+  "tipo_caso": "Investigación de Sustancias",
+  "descripcion": "Descripción del caso…"
+}
+```
+
+- **No se envía el número de expediente.** La API busca el mayor `EXP-{año}-NNN` de la base de
+  datos y le suma 1 (si el último es `EXP-2026-012`, el nuevo es `EXP-2026-013`). Al cambiar de año
+  empieza en `EXP-2027-001`. Si dos personas crean un caso a la vez y el número choca, la API lo
+  recalcula y reintenta.
+- La cédula se acepta con o sin guiones y **se guarda siempre como `000-0000000-0`**, para que
+  luego se encuentre igual se busque como se busque.
+- Validaciones: nombre (3–150 caracteres), cédula de 11 dígitos, tipo de caso (hasta 100) y
+  descripción (5–2000). Si algo falla responde `400` con la lista de errores.
+- Respuesta `201`:
+  ```json
+  {
+    "success": true,
+    "message": "Caso EXP-2026-013 creado exitosamente.",
+    "numeroExpediente": "EXP-2026-013",
+    "data": { "id": 13, "numeroExpediente": "EXP-2026-013", "nombreCiudadano": "Juan Pérez", "…": "…" }
+  }
+  ```
+
+#### Cambiar estado y eliminar
+
+```
+PATCH /api/casos/13/estado        { "estado": "Cerrado" }
+DELETE /api/casos/13
+```
+
+Si el ID no existe responden `404`. Si Supabase no permite la operación responden `502` con un
+mensaje explicando que falta el permiso (ver [Permisos en Supabase](#permisos-en-supabase)).
+
+### Permisos en Supabase
+
+La tabla `casos_dncd` tiene seguridad por filas (RLS). Con la clave **publishable**, Supabase
+permite **leer y crear** casos, pero **no actualizar ni eliminar**. Si la API usa esa clave,
+"Cambiar estado" y "Eliminar" responden *"La base de datos no permite…"*.
+
+> ✅ **Configuración elegida por el equipo: opción A.** Verificado el 30/11/2026 con la clave
+> secret: buscar, crear (secuencia EXP-2026-013 → 014), cambiar estado y eliminar funcionan.
+> Cada integrante que ejecute la API en su PC debe guardar la clave secret en sus propios
+> user-secrets (pídanla por un canal privado; **no** es la misma que se entrega a los otros grupos).
+
+Hay dos formas de habilitarlo. **Se recomienda la opción A.**
+
+**A. Que la API use la clave secreta de Supabase (recomendado).** La clave *secret* (o
+*service_role*) ignora RLS y solo vive en el servidor de nuestra API, nunca en el navegador ni en
+el repositorio. Así nadie puede borrar datos llamando a Supabase directamente.
+
+1. En Supabase: *Project Settings → API Keys* → copiar la clave **secret** (`sb_secret_…`).
+2. Guardarla en lugar de la publishable:
+   ```powershell
+   cd ApiDncdCaso
+   ```
+   ```powershell
+   dotnet user-secrets set "Supabase:Key" "sb_secret_LA_CLAVE"
+   ```
+   En el servidor: variable de entorno `Supabase__Key`.
+
+**B. Agregar políticas para la clave publishable.** En Supabase: *SQL Editor*, ejecutar:
+
+```sql
+create policy "API DNCD puede actualizar casos" on public.casos_dncd
+  for update to anon using (true) with check (true);
+
+create policy "API DNCD puede eliminar casos" on public.casos_dncd
+  for delete to anon using (true);
+```
+
+⚠️ La clave publishable está en el historial público del repositorio, así que con la opción B
+**cualquiera** podría modificar o borrar casos llamando a Supabase directamente, sin pasar por
+nuestra API. Úsenla solo si aceptan ese riesgo para el trabajo académico.
 
 Respuesta de ejemplo:
 
@@ -607,13 +853,22 @@ pruebas y recorrer estos archivos por su cuenta.
 | Las tres fuentes dicen "Error de conexión" | URLs de ejemplo sin reemplazar, o sin Internet | Revisar `BaseUrl` en `appsettings.json` |
 | Una fuente da 401 | Clave incorrecta o con espacios | `dotnet user-secrets list` y corregirla |
 | Una fuente da "404 – Endpoint no encontrado" | `Endpoint` mal escrito | Confirmar la ruta con el grupo dueño de la API |
-| Una fuente da "Sin registros" con una cédula que sí existe | La API espera la cédula con guiones (o sin ellos) | Cambiar `FormatoCedula` de esa fuente |
+| Una fuente da "Sin registros" con una cédula que sí existe | Esa API guarda la cédula en otro formato | Dejar el formato en **Automático** (prueba ambos) en *Configuración de APIs* |
 | "Tiempo de espera agotado" | La API está lenta o dormida (servidores gratuitos tardan en despertar) | Repetir la consulta o subir `TimeoutSegundos` |
 | Windows dice *"An Application Control policy has blocked this file"* (o VS Code queda en *"Paused on exception"* con `FileLoadException`) | **Smart App Control** bloquea la DLL recién compilada porque no está firmada. **No es el certificado HTTPS.** Ver [10.1](#101-smart-app-control) | Ver [10.1](#101-smart-app-control) |
 | Firefox muestra *"Warning: Potential Security Risk"* en `https://localhost:7030` | Firefox no confía en el certificado de desarrollo de .NET | **Advanced → Accept the Risk and Continue**, o usar Edge/Chrome tras `dotnet dev-certs https --trust` |
 | Al presionar F5 se abre una ventana de escritorio o Swagger | Está elegida otra configuración de VS Code | Elegir **"Blazor Consulta Integrada"** (ver [sección 5](#vs-code)) |
 | Error de certificado HTTPS en local | Certificado de desarrollo no confiable | `dotnet dev-certs https --trust` |
 | La API del Grupo D responde 503 | No tiene ninguna API Key configurada | Ver [sección 7](#api-keys-de-nuestra-api-una-por-grupo) |
+| "Configuración de APIs" dice *"La configuración está bloqueada"* | Falta `Supabase:Url` o `Supabase:PublishableKey` en `appsettings.json` | Revisar la sección `Supabase` |
+| *"Correo o contraseña incorrectos"* | El usuario no existe en Supabase Auth o la contraseña es otra | Revisar en *Authentication → Users* |
+| *"Su usuario no tiene el rol admin"* | Está activado `"RolAdmin": "admin"` y el usuario no tiene ese rol | Asignar el rol (sección 4.0) o dejar `"RolAdmin": ""` |
+| *"El correo de este usuario no está confirmado"* | Se creó sin *Auto Confirm User* | En *Authentication → Users*, confirmar el usuario |
+| *"Demasiados intentos fallidos"* en la configuración | 5 intentos incorrectos en esa pestaña | Recargar la página |
+| La configuración guardada desapareció tras desplegar | El hosting borra los archivos en cada despliegue | Disco persistente + `Datos__Directorio` (sección 4.0) |
+| "Cambiar estado" o "Eliminar" dicen *"La base de datos no permite…"* | Supabase no da permiso de UPDATE/DELETE a la clave publishable | Ver [Permisos en Supabase](#permisos-en-supabase) |
+| Un grupo recibe 403 al crear o eliminar | Su clave es de solo lectura (correcto) | Solo `ClientesConEscritura` puede escribir |
+| La página de casos dice "La API DNCD no está configurada" | Falta `ApiDncd:ApiKey` | `dotnet user-secrets set "ApiDncd:ApiKey" "…"` en `ConsultaIntegradaDncd` |
 | Un grupo recibe 401 de nuestra API | Su clave no coincide, tiene espacios o fue revocada | Revisar `ApiKeys:GrupoX` con `dotnet user-secrets list` (o la variable del servidor) |
 
 ### 10.1 Smart App Control

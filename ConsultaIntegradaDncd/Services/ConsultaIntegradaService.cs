@@ -21,9 +21,13 @@ public class ConsultaIntegradaService
         _opciones = opciones;
     }
 
-    /// <summary>Fuentes configuradas, ordenadas por grupo (A, B, C).</summary>
-    public IReadOnlyList<KeyValuePair<string, ApiExternaOptions>> Fuentes =>
+    /// <summary>Todas las fuentes configuradas, ordenadas por grupo (A, B, C).</summary>
+    public IReadOnlyList<KeyValuePair<string, ApiExternaOptions>> TodasLasFuentes =>
         _opciones.CurrentValue.OrderBy(f => f.Value.Grupo).ThenBy(f => f.Key).ToList();
+
+    /// <summary>Fuentes activas: las que se consultan.</summary>
+    public IReadOnlyList<KeyValuePair<string, ApiExternaOptions>> Fuentes =>
+        TodasLasFuentes.Where(f => f.Value.Activa).ToList();
 
     public async Task<ResumenConsulta> ConsultarAsync(string cedula, CancellationToken ct = default)
     {

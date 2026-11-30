@@ -15,7 +15,25 @@ builder.Services.AddCors(options =>
     });
 });
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .ConfigureApiBehaviorOptions(o =>
+    {
+        // Errores de validación (POST/PATCH) con el mismo formato que el resto de la API
+        o.InvalidModelStateResponseFactory = context =>
+        {
+            var errores = context.ModelState.Values
+                .SelectMany(v => v.Errors)
+                .Select(e => string.IsNullOrWhiteSpace(e.ErrorMessage) ? "Dato inválido." : e.ErrorMessage)
+                .Distinct()
+                .ToList();
+            return new Microsoft.AspNetCore.Mvc.BadRequestObjectResult(new
+            {
+                success = false,
+                error = string.Join(" ", errores),
+                errores
+            });
+        };
+    });
 builder.Services.AddHttpClient("Supabase", c => c.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -93,6 +111,25 @@ app.Use(async (context, next) =>
             error = "API Key inválida o ausente. Incluye el encabezado X-API-Key."
         });
         return;
+    }
+
+    // Operaciones de escritura (crear, cambiar estado, eliminar): solo los clientes de
+    // "ClientesConEscritura" (por defecto GrupoD). Los demás grupos solo pueden consultar.
+    if (!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method))
+    {
+        var conEscritura = configuracion.GetSection("ClientesConEscritura").Get<string[]>() ?? new[] { "GrupoD" };
+        if (!conEscritura.Contains(cliente, StringComparer.OrdinalIgnoreCase))
+        {
+            app.Logger.LogWarning("{Cliente} intentó {Metodo} {Ruta} sin permiso de escritura.",
+                cliente, context.Request.Method, context.Request.Path);
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await context.Response.WriteAsJsonAsync(new
+            {
+                success = false,
+                error = "Esta API Key solo tiene permiso de consulta."
+            });
+            return;
+        }
     }
 
     // Se registra qué grupo hizo la consulta (nunca la clave).
