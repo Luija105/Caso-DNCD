@@ -1,0 +1,43 @@
+# Blueprint de Render: crea los dos servicios del Grupo D desde este repositorio.
+# En Render: New + → Blueprint → elegir el repositorio → Render lee este archivo.
+# Las variables con "sync: false" NO se guardan aquí: Render las pide al crear los servicios
+# (son claves secretas). Ver README, sección "Desplegar en Render".
+
+services:
+  # ── API DNCD (la que consumen los grupos A, B y C) ──────────────────
+  - type: web
+    name: api-dncd-grupo-d
+    runtime: docker
+    plan: free
+    dockerfilePath: ./ApiDncdCaso/Dockerfile
+    dockerContext: ./ApiDncdCaso
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: Supabase__Key          # clave SECRET de Supabase (sb_secret_…)
+        sync: false
+      - key: ApiKeys__GrupoA        # clave que se entrega al grupo A
+        sync: false
+      - key: ApiKeys__GrupoB
+        sync: false
+      - key: ApiKeys__GrupoC
+        sync: false
+      - key: ApiKeys__GrupoD        # nuestra clave (la misma que ApiDncd__ApiKey de la app)
+        sync: false
+
+  # ── App Blazor: Consulta integrada ──────────────────────────────────
+  - type: web
+    name: consulta-integrada-dncd
+    runtime: docker
+    plan: free
+    dockerfilePath: ./ConsultaIntegradaDncd/Dockerfile
+    dockerContext: ./ConsultaIntegradaDncd
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: ApiDncd__BaseUrl       # URL pública de la API, ej. https://api-dncd-grupo-d.onrender.com
+        sync: false
+      - key: ApiDncd__ApiKey        # el mismo valor que ApiKeys__GrupoD de la API
+        sync: false
+      - key: Supabase__SecretKey    # clave SECRET de Supabase: guarda la configuración de APIs
+        sync: false

@@ -1,8 +1,28 @@
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.OpenApi;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// ── Hosting: puerto asignado por la plataforma ───────────────────────
+// Render, Railway, Fly.io, etc. indican el puerto en la variable PORT.
+var puerto = Environment.GetEnvironmentVariable("PORT");
+if (!string.IsNullOrWhiteSpace(puerto) && int.TryParse(puerto, out var numeroPuerto))
+    builder.WebHost.UseUrls($"http://0.0.0.0:{numeroPuerto}");
+
+// ── Hosting: la plataforma termina HTTPS en su proxy y nos reenvía HTTP ──
+// Con esto la app sabe que la petición original era HTTPS (evita bucles de
+// redirección y hace que Swagger use la URL correcta).
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
+    o.KnownIPNetworks.Clear();
+    o.KnownProxies.Clear();
+});
+
+bool swaggerHabilitado = builder.Configuration.GetValue("Swagger:Habilitado", true);
 
 // ── CORS: permite consultas desde los otros grupos ──────────────────
 builder.Services.AddCors(options =>
@@ -38,7 +58,20 @@ builder.Services.AddHttpClient("Supabase", c => c.Timeout = TimeSpan.FromSeconds
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
-    c.SwaggerDoc("v1", new OpenApiInfo { Title = "API DNCD - Casos y Expedientes (Grupo D)", Version = "v1" });
+    c.SwaggerDoc("v1", new OpenApiInfo
+    {
+        Title = "API DNCD - Casos y Expedientes (Grupo D)",
+        Version = "v1",
+        Description =
+            "API del Grupo D (proyecto académico, datos ficticios). " +
+            "Todas las operaciones requieren el encabezado **X-API-Key**: pulse **Authorize** y escriba la clave " +
+            "que le entregó el Grupo D. Los otros grupos solo pueden consultar; crear, cambiar estado y eliminar " +
+            "están reservados al Grupo D (403 para el resto)."
+    });
+
+    // Descripciones de los comentarios /// del controlador
+    var xml = Path.Combine(AppContext.BaseDirectory, $"{Assembly.GetExecutingAssembly().GetName().Name}.xml");
+    if (File.Exists(xml)) c.IncludeXmlComments(xml);
 
     // Muestra el campo X-API-Key en Swagger UI
     c.AddSecurityDefinition("ApiKey", new OpenApiSecurityScheme
@@ -56,13 +89,32 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
-// ── Swagger siempre activo (para pruebas entre grupos) ──────────────
-app.UseSwagger();
-app.UseSwaggerUI(c =>
+app.UseForwardedHeaders();
+
+// ── Swagger (activo por defecto para las pruebas entre grupos) ──────
+// Se puede apagar con Swagger:Habilitado = false (variable Swagger__Habilitado).
+if (swaggerHabilitado)
 {
-    c.SwaggerEndpoint("/swagger/v1/swagger.json", "API DNCD v1");
-    c.RoutePrefix = "swagger";
-});
+    app.UseSwagger();
+    app.UseSwaggerUI(c =>
+    {
+        c.SwaggerEndpoint("v1/swagger.json", "API DNCD v1");   // ruta relativa: funciona detrás de proxies
+        c.RoutePrefix = "swagger";
+        c.DocumentTitle = "API DNCD · Grupo D";
+        c.EnablePersistAuthorization();   // recuerda la API Key escrita en Authorize
+        c.DisplayRequestDuration();
+    });
+}
+
+// ── Rutas públicas (sin API Key) ─────────────────────────────────────
+// "/"       → abre la documentación (o un resumen si Swagger está apagado)
+// "/health" → comprobación de estado para la plataforma de hosting
+app.MapGet("/", () => swaggerHabilitado
+        ? Results.Redirect("/swagger")
+        : Results.Ok(new { api = "API DNCD - Grupo D", endpoint = "/api/casos?cedula=", documentacion = "deshabilitada" }))
+   .ExcludeFromDescription();
+app.MapGet("/health", () => Results.Ok(new { estado = "ok", hora = DateTime.UtcNow }))
+   .ExcludeFromDescription();
 
 // ── CORS ────────────────────────────────────────────────────────────
 app.UseCors("PermitirTodo");
@@ -76,8 +128,10 @@ app.UseCors("PermitirTodo");
 // (ApiKeys__GrupoA, …). Una clave vacía queda desactivada (revocada).
 app.Use(async (context, next) =>
 {
-    // Excluir rutas de Swagger y preflight CORS del requisito de API Key
+    // Excluir Swagger, la raíz, /health y el preflight CORS del requisito de API Key
     if (context.Request.Path.StartsWithSegments("/swagger") ||
+        context.Request.Path == "/" ||
+        context.Request.Path.StartsWithSegments("/health") ||
         HttpMethods.IsOptions(context.Request.Method))
     {
         await next();

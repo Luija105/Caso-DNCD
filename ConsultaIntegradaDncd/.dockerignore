@@ -1,0 +1,7 @@
+bin/
+obj/
+App_Data/
+Properties/launchSettings.json
+*.user
+Dockerfile
+.dockerignore

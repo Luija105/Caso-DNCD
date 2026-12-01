@@ -36,10 +36,23 @@ public class ConfiguracionApisStore
 
     public string RutaArchivo { get; private set; } = string.Empty;
 
-    public void Inicializar(string directorio) => RutaArchivo = Path.Combine(directorio, NombreArchivo);
+    /// <summary>Resultado de la carga desde Supabase al arrancar (se muestra en la página).</summary>
+    public string EstadoRemoto { get; private set; } = string.Empty;
 
-    /// <summary>Guarda todas las fuentes y recarga la configuración para que se apliquen al instante.</summary>
-    public async Task GuardarAsync(IReadOnlyDictionary<string, ApiExternaOptions> fuentes)
+    public bool CopiaRemotaActiva => ConfiguracionRemotaSupabase.EstaConfigurada(_configuration);
+
+    public void Inicializar(string directorio, string estadoRemoto)
+    {
+        RutaArchivo = Path.Combine(directorio, NombreArchivo);
+        EstadoRemoto = estadoRemoto;
+    }
+
+    /// <summary>
+    /// Guarda todas las fuentes (archivo del servidor y, si está activa, copia en Supabase) y
+    /// recarga la configuración para que se aplique al instante.
+    /// Devuelve null si todo salió bien, o un aviso si la copia en Supabase falló.
+    /// </summary>
+    public async Task<string?> GuardarAsync(IReadOnlyDictionary<string, ApiExternaOptions> fuentes)
     {
         var contenido = new Dictionary<string, object>
         {
@@ -59,12 +72,14 @@ public class ConfiguracionApisStore
             })
         };
 
+        var json = JsonSerializer.Serialize(contenido, JsonOpciones);
+
         await Candado.WaitAsync();
         try
         {
             // Escritura atómica: primero a un temporal y luego se reemplaza el archivo.
             var temporal = RutaArchivo + ".tmp";
-            await File.WriteAllTextAsync(temporal, JsonSerializer.Serialize(contenido, JsonOpciones));
+            await File.WriteAllTextAsync(temporal, json);
             File.Move(temporal, RutaArchivo, overwrite: true);
         }
         finally
@@ -75,6 +90,19 @@ public class ConfiguracionApisStore
         // Aplica los cambios de inmediato (sin esperar al vigilante de archivos)
         (_configuration as IConfigurationRoot)?.Reload();
         _logger.LogInformation("Configuración de API externas guardada en {Ruta}.", RutaArchivo);
+
+        if (!CopiaRemotaActiva) return null;
+        try
+        {
+            await ConfiguracionRemotaSupabase.SubirAsync(_configuration, json);
+            _logger.LogInformation("Copia de la configuración guardada en Supabase.");
+            return null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "No se pudo guardar la copia en Supabase.");
+            return $"Se guardó en el servidor, pero NO en Supabase ({ex.Message}). Si el hosting se reinicia, se perderá.";
+        }
     }
 
     public bool ExisteArchivo => File.Exists(RutaArchivo);

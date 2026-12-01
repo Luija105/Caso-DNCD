@@ -64,10 +64,19 @@ else if (!Admin.Autenticado)
 }
 else
 {
-    <p class="text-muted small">
+    <p class="text-muted small mb-1">
         Escriba aquí la URL, el endpoint y la API Key que les entregó cada grupo. Al guardar, los cambios se aplican
-        al instante y quedan guardados en el servidor (<code>@Store.RutaArchivo</code>), por lo que se mantienen al
-        reiniciar o al hospedar la aplicación.
+        al instante y quedan guardados en el servidor (<code>@Store.RutaArchivo</code>).
+    </p>
+    <p class="small mb-3 @(Store.CopiaRemotaActiva ? "text-success" : "text-warning-emphasis")">
+        @if (Store.CopiaRemotaActiva)
+        {
+            <span>✔ Copia en Supabase activa: la configuración se mantiene aunque el hosting se reinicie. (@Store.EstadoRemoto)</span>
+        }
+        else
+        {
+            <span>⚠ Sin copia en Supabase: si el hosting borra los archivos (Render gratis), habrá que volver a guardar. Ver README.</span>
+        }
     </p>
 
     @* Cédula para el botón "Probar" *@
@@ -304,10 +313,11 @@ else
         guardando = true;
         try
         {
-            await Store.GuardarAsync(final);
+            var aviso = await Store.GuardarAsync(final);
             Cargar();
-            guardadoExitoso = true;
-            mensajeGuardado = $"Configuración guardada a las {DateTime.Now:HH:mm:ss}. Ya se usa en las consultas.";
+            guardadoExitoso = aviso is null;
+            mensajeGuardado = aviso ?? $"Configuración guardada a las {DateTime.Now:HH:mm:ss}" +
+                (Store.CopiaRemotaActiva ? " (también en Supabase)" : "") + ". Ya se usa en las consultas.";
         }
         catch (Exception ex)
         {

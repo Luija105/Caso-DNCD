@@ -1,8 +1,22 @@
 using ConsultaIntegradaDncd.Components;
 using ConsultaIntegradaDncd.Configuration;
 using ConsultaIntegradaDncd.Services;
+using Microsoft.AspNetCore.HttpOverrides;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// ── Hosting (Render, Railway…): puerto en la variable PORT ───────────
+var puerto = Environment.GetEnvironmentVariable("PORT");
+if (!string.IsNullOrWhiteSpace(puerto) && int.TryParse(puerto, out var numeroPuerto))
+    builder.WebHost.UseUrls($"http://0.0.0.0:{numeroPuerto}");
+
+// La plataforma termina HTTPS en su proxy y reenvía HTTP: se leen las cabeceras X-Forwarded-*
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
+    o.KnownIPNetworks.Clear();
+    o.KnownProxies.Clear();
+});
 
 // Blazor Server: el código C# (y las API Keys) se ejecutan en el servidor,
 // nunca se envían al navegador.
@@ -14,8 +28,33 @@ builder.Services.AddRazorComponents()
 // guarda desde la página "Configuración de APIs" (archivo apis-externas.json en el servidor).
 var directorioDatos = ConfiguracionApisStore.ObtenerDirectorio(builder.Configuration, builder.Environment.ContentRootPath);
 Directory.CreateDirectory(directorioDatos);
-builder.Configuration.AddJsonFile(Path.Combine(directorioDatos, ConfiguracionApisStore.NombreArchivo),
-                                  optional: true, reloadOnChange: true);
+var archivoConfiguracion = Path.Combine(directorioDatos, ConfiguracionApisStore.NombreArchivo);
+
+// Si hay copia en Supabase (Supabase:SecretKey definida), se descarga al arrancar. Así la
+// configuración sobrevive aunque el hosting borre los archivos (Render gratis).
+string estadoRemoto = "Copia en Supabase desactivada (falta Supabase:SecretKey).";
+if (ConfiguracionRemotaSupabase.EstaConfigurada(builder.Configuration))
+{
+    try
+    {
+        var json = await ConfiguracionRemotaSupabase.DescargarAsync(builder.Configuration);
+        if (json is not null)
+        {
+            await File.WriteAllTextAsync(archivoConfiguracion, json);
+            estadoRemoto = "Configuración de APIs cargada desde Supabase.";
+        }
+        else
+        {
+            estadoRemoto = "Supabase conectado; todavía no hay configuración guardada.";
+        }
+    }
+    catch (Exception ex)
+    {
+        estadoRemoto = $"No se pudo leer la configuración desde Supabase: {ex.Message}";
+    }
+}
+
+builder.Configuration.AddJsonFile(archivoConfiguracion, optional: true, reloadOnChange: true);
 
 builder.Services.Configure<ApisExternasOptions>(builder.Configuration.GetSection(ApisExternasOptions.Seccion));
 
@@ -41,7 +80,13 @@ builder.Services.AddScoped<HistorialConsultasService>();
 
 var app = builder.Build();
 
-app.Services.GetRequiredService<ConfiguracionApisStore>().Inicializar(directorioDatos);
+app.Services.GetRequiredService<ConfiguracionApisStore>().Inicializar(directorioDatos, estadoRemoto);
+app.Logger.LogInformation("{Estado}", estadoRemoto);
+
+app.UseForwardedHeaders();
+
+// Comprobación de estado para el hosting
+app.MapGet("/health", () => Results.Ok(new { estado = "ok", hora = DateTime.UtcNow }));
 
 if (!app.Environment.IsDevelopment())
 {

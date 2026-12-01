@@ -19,6 +19,7 @@ using System.Text.Json.Serialization;
 /// usar los clientes listados en "ClientesConEscritura" (por defecto, nuestro GrupoD);
 /// los demás grupos reciben 403.
 /// </summary>
+[Produces("application/json")]
 [Route("api/[controller]")]
 [ApiController]
 public class CasosController : ControllerBase
@@ -43,6 +44,25 @@ public class CasosController : ControllerBase
     // ordenados del más antiguo al más reciente, con el contrato estándar.
     // La cédula se acepta con o sin guiones (001-0000000-1 / 00100000001).
     // ─────────────────────────────────────────────────────────────────
+    /// <summary>Consulta todos los casos de una cédula (o el de un número de expediente).</summary>
+    /// <remarks>
+    /// La cédula se acepta en cualquier formato: `00112345678`, `001-1234567-8`, `001 1234567 8`.
+    /// También acepta un expediente: `EXP-2026-001`. Si la persona tiene varios casos, se devuelven todos.
+    ///
+    /// Ejemplo: `GET /api/casos?cedula=00112345678`
+    /// </remarks>
+    /// <param name="cedula">Cédula de 11 dígitos (con o sin guiones) o número de expediente.</param>
+    /// <param name="documento">Alternativa a <c>cedula</c> (mismo uso).</param>
+    /// <response code="200">Consulta exitosa (con o sin registros: ver <c>totalRegistros</c>).</response>
+    /// <response code="400">Falta la cédula o el formato es inválido.</response>
+    /// <response code="401">API Key ausente o incorrecta.</response>
+    /// <response code="502">La base de datos no respondió correctamente.</response>
+    /// <response code="504">Tiempo de espera agotado con la base de datos.</response>
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status502BadGateway)]
+    [ProducesResponseType(StatusCodes.Status504GatewayTimeout)]
     [HttpGet]
     public async Task<IActionResult> Get([FromQuery] string? cedula,
                                          [FromQuery] string? documento)
@@ -124,6 +144,12 @@ public class CasosController : ControllerBase
     // Muestra qué número de expediente recibirá el próximo caso.
     // (Es solo una vista previa: el número definitivo se asigna al crear.)
     // ─────────────────────────────────────────────────────────────────
+    /// <summary>Número de expediente que recibirá el próximo caso (vista previa).</summary>
+    /// <remarks>El número definitivo se asigna al crear el caso con POST.</remarks>
+    /// <response code="200">Ejemplo: <c>{ "success": true, "numeroExpediente": "EXP-2026-013" }</c></response>
+    /// <response code="401">API Key ausente o incorrecta.</response>
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [HttpGet("siguiente-expediente")]
     public async Task<IActionResult> SiguienteExpediente()
     {
@@ -149,6 +175,26 @@ public class CasosController : ControllerBase
     // base de datos: toma el mayor EXP-{año}-NNN existente y le suma 1.
     // La cédula se guarda siempre con el formato 000-0000000-0.
     // ─────────────────────────────────────────────────────────────────
+    /// <summary>Crea un caso. La API asigna el número de expediente siguiente (EXP-AAAA-NNN).</summary>
+    /// <remarks>
+    /// **Solo Grupo D** (otros grupos reciben 403). No envíe el número de expediente: se calcula a partir del
+    /// mayor existente del año (EXP-2026-012 → EXP-2026-013). La cédula se guarda como `000-0000000-0`.
+    ///
+    ///     {
+    ///       "nombre_ciudadano": "Juan Pérez",
+    ///       "documento_identidad": "00112345678",
+    ///       "tipo_caso": "Investigación de Sustancias",
+    ///       "descripcion": "Descripción del caso"
+    ///     }
+    /// </remarks>
+    /// <response code="201">Caso creado; devuelve el expediente asignado.</response>
+    /// <response code="400">Datos inválidos (lista de errores en <c>errores</c>).</response>
+    /// <response code="401">API Key ausente o incorrecta.</response>
+    /// <response code="403">La API Key solo tiene permiso de consulta.</response>
+    [ProducesResponseType(StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CasoDto caso)
     {
@@ -215,6 +261,18 @@ public class CasosController : ControllerBase
     // PATCH /api/casos/{id}/estado   { "estado": "Cerrado" }
     // Cambia el estado de un caso: Abierto, En proceso o Cerrado.
     // ─────────────────────────────────────────────────────────────────
+    /// <summary>Cambia el estado de un caso: Abierto, En proceso o Cerrado.</summary>
+    /// <remarks>**Solo Grupo D.** Cuerpo: <c>{ "estado": "Cerrado" }</c></remarks>
+    /// <param name="id">ID interno del caso (campo <c>id</c> de la consulta).</param>
+    /// <param name="cambio">Nuevo estado.</param>
+    /// <response code="200">Estado actualizado.</response>
+    /// <response code="400">Estado no permitido.</response>
+    /// <response code="403">La API Key solo tiene permiso de consulta.</response>
+    /// <response code="404">No existe un caso con ese ID.</response>
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     [HttpPatch("{id:int}/estado")]
     public async Task<IActionResult> CambiarEstado(int id, [FromBody] CambioEstadoDto cambio)
     {
@@ -268,6 +326,15 @@ public class CasosController : ControllerBase
     // DELETE /api/casos/{id}
     // Elimina un caso por su ID.
     // ─────────────────────────────────────────────────────────────────
+    /// <summary>Elimina un caso por su ID.</summary>
+    /// <remarks>**Solo Grupo D.** No se puede deshacer.</remarks>
+    /// <param name="id">ID interno del caso (campo <c>id</c> de la consulta).</param>
+    /// <response code="200">Caso eliminado.</response>
+    /// <response code="403">La API Key solo tiene permiso de consulta.</response>
+    /// <response code="404">No existe un caso con ese ID.</response>
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id)
     {

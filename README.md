@@ -180,15 +180,16 @@ Ese archivo:
 - **no se sube a GitHub** (está en `.gitignore`), porque contiene las API Keys.
 
 Algunos hostings gratuitos (Render, Railway, contenedores de Azure…) **borran los archivos en
-cada despliegue nuevo**. En ese caso, configuren un disco o volumen persistente y apunten la
-carpeta de datos a él con la variable de entorno:
+cada despliegue o reinicio**. Para eso la app guarda además **una copia en Supabase** (tabla
+`configuracion_app`) y la recupera al arrancar. Se activa definiendo la clave secret de Supabase
+en la app:
 
-```
-Datos__Directorio=/ruta/del/disco/persistente
-```
+- En el servidor: variable de entorno `Supabase__SecretKey`.
+- En la PC (opcional): `dotnet user-secrets set "Supabase:SecretKey" "sb_secret_…"` en `ConsultaIntegradaDncd`.
 
-Si no hay disco persistente, después de cada despliegue hay que volver a guardar la configuración
-desde la página (o definir los valores como variables de entorno, sección 4.3).
+La tabla se crea una sola vez (ver "Desplegar en Render", paso 1). La página indica si la copia
+está activa (*"✔ Copia en Supabase activa"*). Otra opción es un disco persistente con
+`Datos__Directorio=/ruta/del/disco`.
 
 ---
 
@@ -740,6 +741,151 @@ dotnet run --project ApiDncdCaso --launch-profile https
 
 Swagger queda en `https://localhost:7237/swagger`. El archivo `ApiDncdCaso/ApiDncdCaso.http`
 tiene solicitudes de prueba listas para Visual Studio o VS Code.
+
+### Swagger (documentación interactiva)
+
+Swagger está activo también cuando la API se hospeda, porque es la forma en que los otros grupos
+prueban nuestra API.
+
+| URL | Qué hace | ¿Pide API Key? |
+|---|---|---|
+| `https://NUESTRA-API/` | Redirige a la documentación | No |
+| `https://NUESTRA-API/swagger` | Documentación interactiva | No (para verla) |
+| `https://NUESTRA-API/swagger/v1/swagger.json` | Especificación OpenAPI (para importar en Postman) | No |
+| `https://NUESTRA-API/health` | Comprobación de estado para el hosting: `{ "estado": "ok" }` | No |
+| `https://NUESTRA-API/api/casos…` | La API | **Sí** |
+
+**Cómo probar un endpoint en Swagger:**
+
+1. Abrir `/swagger` y pulsar **Authorize** (candado verde).
+2. Escribir la API Key en `X-API-Key` → **Authorize** → **Close**. Swagger la recuerda en ese navegador.
+3. Abrir un endpoint (por ejemplo `GET /api/Casos`) → **Try it out** → escribir la cédula → **Execute**.
+4. Abajo se ve la URL llamada, el código HTTP, la respuesta JSON y el tiempo que tardó.
+
+Cada endpoint muestra su descripción, sus parámetros y los códigos que puede responder (200,
+400, 401, 403, 404…). Esa información sale de los comentarios `///` de `CasosController.cs`, que se
+compilan en un archivo XML (`<GenerateDocumentationFile>` en el `.csproj`).
+
+Para **apagar** Swagger (por ejemplo, después de la presentación), definir la variable de entorno
+`Swagger__Habilitado=false`. La raíz `/` mostrará entonces un resumen en JSON.
+
+### Hospedar la API (despliegue)
+
+La API ya está preparada para la mayoría de hostings:
+
+- **Puerto:** si la plataforma define la variable `PORT` (Render, Railway, Fly.io…), la API escucha
+  en ese puerto automáticamente.
+- **HTTPS detrás de proxy:** la plataforma recibe el HTTPS y reenvía la petición a la API. La API
+  lee las cabeceras `X-Forwarded-*`, así que sabe que la petición original era HTTPS: no hay
+  bucles de redirección y Swagger usa la URL correcta.
+- **Comprobación de estado:** configurar en la plataforma la ruta `/health`.
+
+**Importante: en el servidor no existen los user-secrets.** Todo lo secreto se define como
+**variables de entorno** en el panel del hosting (doble guion bajo `__` en lugar de `:`):
+
+| Variable | Valor | Obligatoria |
+|---|---|---|
+| `ASPNETCORE_ENVIRONMENT` | `Production` | Recomendada |
+| `Supabase__Key` | Clave **secret** de Supabase (`sb_secret_…`) | Sí |
+| `ApiKeys__GrupoA` / `ApiKeys__GrupoB` / `ApiKeys__GrupoC` | La clave de cada grupo (`dncd_…`) | Sí |
+| `ApiKeys__GrupoD` | Nuestra clave (la usa la página de gestión de casos) | Sí |
+| `Swagger__Habilitado` | `false` para apagar Swagger | No |
+
+Sin `Supabase__Key` la API responde error de configuración, y sin ninguna `ApiKeys__…` responde
+`503`.
+
+**Publicar los archivos** (para hostings donde se suben los archivos, como IIS o Azure App Service):
+
+```powershell
+dotnet publish ApiDncdCaso -c Release -o publicar/api
+```
+
+Se sube el contenido de la carpeta `publicar/api`. El comando de inicio es
+`dotnet ApiDncdCaso.dll`.
+
+**Después de publicar:**
+
+1. Abrir `https://NUESTRA-API/health` → debe responder `{"estado":"ok"}`.
+2. Abrir `https://NUESTRA-API/swagger`, pulsar **Authorize** con nuestra clave y probar
+   `GET /api/Casos` con `001-1234567-8`.
+3. Enviar a cada grupo la URL pública, el endpoint `GET /api/casos?cedula=` y **su** clave.
+
+### Desplegar en Render (API + app Blazor)
+
+El repositorio ya trae todo lo necesario:
+
+| Archivo | Para qué |
+|---|---|
+| `render.yaml` | *Blueprint*: crea los dos servicios de una vez |
+| `ApiDncdCaso/Dockerfile` | Imagen de la API |
+| `ConsultaIntegradaDncd/Dockerfile` | Imagen de la app Blazor |
+| `*/.dockerignore` | Evita subir `bin/`, `obj/` y la configuración local |
+
+Render compila las imágenes en su servidor; no hace falta instalar Docker en la PC.
+
+#### Paso 1 · Crear la tabla de configuración en Supabase (una sola vez)
+
+En el plan gratis de Render **el disco se borra** cada vez que el servicio se duerme o se
+redespliega. Para no perder lo que se guarda en "Configuración de APIs", la app guarda una copia
+en Supabase y la recupera al arrancar. En Supabase → **SQL Editor**, ejecutar:
+
+```sql
+create table if not exists public.configuracion_app (
+  clave       text primary key,
+  valor       jsonb not null,
+  actualizado timestamptz not null default now()
+);
+
+-- RLS activado y SIN políticas: nadie puede leerla con la clave publishable;
+-- solo el servidor de la app, que usa la clave secret.
+alter table public.configuracion_app enable row level security;
+```
+
+#### Paso 2 · Crear los servicios en Render
+
+1. Entrar a [render.com](https://render.com) con la cuenta de GitHub.
+2. **New + → Blueprint** → elegir el repositorio `Caso-DNCD` → Render lee `render.yaml` y muestra
+   dos servicios: `api-dncd-grupo-d` y `consulta-integrada-dncd`.
+3. Render pide las variables secretas. Llenarlas así:
+
+| Servicio | Variable | Valor |
+|---|---|---|
+| api-dncd-grupo-d | `Supabase__Key` | Clave **secret** de Supabase |
+| api-dncd-grupo-d | `ApiKeys__GrupoA` / `B` / `C` | La clave generada para cada grupo |
+| api-dncd-grupo-d | `ApiKeys__GrupoD` | Nuestra clave |
+| consulta-integrada-dncd | `ApiDncd__BaseUrl` | URL de la API en Render (ver paso 3); al principio puede quedar vacía |
+| consulta-integrada-dncd | `ApiDncd__ApiKey` | **El mismo valor** que `ApiKeys__GrupoD` |
+| consulta-integrada-dncd | `Supabase__SecretKey` | Clave **secret** de Supabase (para la copia de la configuración) |
+
+4. **Apply**. La primera compilación tarda unos minutos. Cuando terminen, cada servicio tiene su
+   URL, por ejemplo `https://api-dncd-grupo-d.onrender.com`.
+
+#### Paso 3 · Conectar la app con la API
+
+En Render → `consulta-integrada-dncd` → **Environment** → poner en `ApiDncd__BaseUrl` la URL de
+la API (`https://api-dncd-grupo-d.onrender.com`, sin `/` al final) → **Save Changes**. Render
+reinicia la app.
+
+#### Paso 4 · Comprobar
+
+1. `https://api-dncd-grupo-d.onrender.com/health` → `{"estado":"ok"}`.
+2. `https://api-dncd-grupo-d.onrender.com/swagger` → **Authorize** con nuestra clave → probar
+   `GET /api/Casos` con `001-1234567-8`.
+3. `https://consulta-integrada-dncd.onrender.com` → consultar `001-1234567-8`.
+4. **Configuración de APIs** → iniciar sesión → debe decir *"✔ Copia en Supabase activa"* →
+   guardar los datos de los grupos A, B y C.
+5. **Gestión de casos DNCD** → buscar `001-1234567-8`.
+
+#### Cosas a saber de Render gratis
+
+- **Se duerme tras 15 minutos sin visitas.** La primera petición después tarda 30–60 s en
+  responder (las otras API pueden marcarlo como "tiempo agotado"). Antes de una demostración,
+  abran `/health` de los dos servicios para despertarlos, o suban el tiempo de espera de esa
+  fuente en "Configuración de APIs".
+- **El disco se borra** al dormir o redesplegar: la configuración de APIs se recupera de Supabase
+  automáticamente (por eso el paso 1).
+- Cada `git push` a `main` vuelve a desplegar (`autoDeploy: true`).
+- Si un despliegue falla, los detalles están en Render → el servicio → **Logs**.
 
 ### Datos de prueba verificados
 
