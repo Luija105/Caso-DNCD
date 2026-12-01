@@ -76,7 +76,11 @@ public class ApiExternaService
             resultado.CodigoHttp = (int)respuesta.StatusCode;
             var cuerpo = await respuesta.Content.ReadAsStringAsync(limite.Token);
 
-            return ProcesarRespuesta(resultado, respuesta.StatusCode, cuerpo);
+            // ¿La respuesta la dio Cloudflare (u otro proxy) en vez de la API? (página HTML, no JSON)
+            bool esProxy = respuesta.Headers.Server.ToString().Contains("cloudflare", StringComparison.OrdinalIgnoreCase)
+                           && !cuerpo.TrimStart().StartsWith('{') && !cuerpo.TrimStart().StartsWith('[');
+
+            return ProcesarRespuesta(resultado, respuesta.StatusCode, cuerpo, esProxy, api.HeaderApiKey);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -130,13 +134,19 @@ public class ApiExternaService
     }
 
     // ── Procesamiento del código HTTP y del JSON recibido ──
-    private static ResultadoFuente ProcesarRespuesta(ResultadoFuente r, HttpStatusCode codigo, string cuerpo)
+    private static ResultadoFuente ProcesarRespuesta(ResultadoFuente r, HttpStatusCode codigo, string cuerpo,
+                                                     bool esProxy = false, string header = "X-API-Key")
     {
+        if (esProxy && (int)codigo >= 400)
+            return Fallo(r, $"HTTP {(int)codigo} – Bloqueado por Cloudflare antes de llegar a la API del grupo " +
+                            "(protección anti-bots). No es un problema de la clave: pidan al grupo que permita las " +
+                            "peticiones de servidor a /api en Cloudflare (desactivar Bot Fight Mode o crear una regla de excepción).");
+
         RespuestaApi? json = null;
         bool jsonValido = true;
         try
         {
-            json = string.IsNullOrWhiteSpace(cuerpo) ? null : JsonSerializer.Deserialize<RespuestaApi>(cuerpo, JsonOpciones);
+            json = LeerRespuesta(cuerpo);
         }
         catch (JsonException)
         {
@@ -148,9 +158,10 @@ public class ApiExternaService
             case HttpStatusCode.BadRequest:
                 return Fallo(r, $"HTTP 400 – Solicitud inválida. {json?.MensajeError}".Trim());
             case HttpStatusCode.Unauthorized:
-                return Fallo(r, "HTTP 401 – API Key incorrecta o ausente.");
+                return Fallo(r, $"HTTP 401 – API Key incorrecta o ausente (encabezado usado: {header}). " +
+                                $"{json?.MensajeError}".Trim());
             case HttpStatusCode.Forbidden:
-                return Fallo(r, "HTTP 403 – La API Key no tiene permiso para esta consulta.");
+                return Fallo(r, $"HTTP 403 – {json?.MensajeError ?? "La API Key no tiene permiso para esta consulta."}");
             case HttpStatusCode.NotFound:
                 // 404 con JSON del contrato = la API confirmó que la cédula no existe.
                 // 404 sin JSON = endpoint incorrecto (es un error, no "sin registros").
@@ -182,6 +193,51 @@ public class ApiExternaService
             : "La consulta fue exitosa, pero no existen registros para esta cédula.";
         return r;
     }
+
+    // Nombres alternativos que algunas API usan en lugar de "data"
+    private static readonly string[] CamposLista = { "data", "registros", "resultados", "items", "casos", "results" };
+
+    /// <summary>
+    /// Lee la respuesta aceptando:
+    ///  · el contrato acordado: { "success": true, "cedula": "...", "totalRegistros": n, "data": [ ... ] }
+    ///  · una lista directa: [ { ... }, { ... } ]  (se interpreta como éxito con esos registros)
+    ///  · un objeto con la lista bajo otro nombre: "registros", "resultados", "items"…
+    /// </summary>
+    private static RespuestaApi? LeerRespuesta(string cuerpo)
+    {
+        if (string.IsNullOrWhiteSpace(cuerpo)) return null;
+
+        using var doc = JsonDocument.Parse(cuerpo);
+        var raiz = doc.RootElement;
+
+        if (raiz.ValueKind == JsonValueKind.Array)
+            return new RespuestaApi { Success = true, Data = LeerLista(raiz) };
+
+        if (raiz.ValueKind != JsonValueKind.Object) throw new JsonException("Formato no reconocido.");
+
+        var respuesta = JsonSerializer.Deserialize<RespuestaApi>(cuerpo, JsonOpciones)!;
+        if (respuesta.Data is null)
+        {
+            foreach (var p in raiz.EnumerateObject())
+            {
+                if (p.Value.ValueKind == JsonValueKind.Array &&
+                    CamposLista.Contains(p.Name, StringComparer.OrdinalIgnoreCase))
+                {
+                    respuesta.Data = LeerLista(p.Value);
+                    // Sin campo "success" pero con lista: se considera exitosa
+                    if (!raiz.TryGetProperty("success", out _)) respuesta.Success = true;
+                    break;
+                }
+            }
+        }
+        return respuesta;
+    }
+
+    private static List<Dictionary<string, JsonElement>> LeerLista(JsonElement lista) =>
+        lista.EnumerateArray()
+             .Where(e => e.ValueKind == JsonValueKind.Object)
+             .Select(e => e.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.Clone()))
+             .ToList();
 
     private static Dictionary<string, string> ConvertirRegistro(Dictionary<string, JsonElement> registro) =>
         registro.ToDictionary(p => p.Key, p => p.Value.ValueKind switch

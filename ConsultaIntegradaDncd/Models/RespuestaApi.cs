@@ -33,5 +33,14 @@ public class RespuestaApi
     [JsonPropertyName("mensaje")]
     public string? Mensaje { get; set; }
 
-    public string? MensajeError => Error ?? Mensaje ?? Message;
+    // Formato ProblemDetails de ASP.NET Core: { "title": "...", "detail": "..." }
+    [JsonPropertyName("title")]
+    public string? Title { get; set; }
+
+    [JsonPropertyName("detail")]
+    public string? Detail { get; set; }
+
+    public string? MensajeError =>
+        Error ?? Mensaje ?? Message ??
+        (Title is null && Detail is null ? null : string.Join(" ", new[] { Title, Detail }.Where(s => !string.IsNullOrWhiteSpace(s))));
 }

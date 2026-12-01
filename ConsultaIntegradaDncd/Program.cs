@@ -60,7 +60,12 @@ builder.Services.Configure<ApisExternasOptions>(builder.Configuration.GetSection
 
 // Un solo HttpClient para las API externas; el tiempo de espera de cada fuente se aplica
 // por solicitud en ApiExternaService (así se puede cambiar sin reiniciar).
-builder.Services.AddHttpClient(ApiExternaService.NombreCliente, c => c.Timeout = Timeout.InfiniteTimeSpan);
+builder.Services.AddHttpClient(ApiExternaService.NombreCliente, c =>
+{
+    c.Timeout = Timeout.InfiniteTimeSpan;
+    // Algunos servidores/proxies rechazan peticiones sin User-Agent
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("ConsultaIntegradaDncd/1.0 (proyecto academico Grupo D)");
+});
 
 builder.Services.AddSingleton<ConfiguracionApisStore>();
 
