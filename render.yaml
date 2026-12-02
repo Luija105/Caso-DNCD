@@ -16,14 +16,11 @@ services:
     envVars:
       - key: Supabase__Key          # clave SECRET de Supabase (sb_secret_…)
         sync: false
-      - key: ApiKeys__GrupoA        # clave que se entrega al grupo A
+      - key: ApiKey                 # clave GENERAL para los grupos A, B y C (solo consulta)
         sync: false
-      - key: ApiKeys__GrupoB
+      - key: ApiKeys__GrupoD        # nuestra clave, con permiso de escritura (= ApiDncd__ApiKey de la app)
         sync: false
-      - key: ApiKeys__GrupoC
-        sync: false
-      - key: ApiKeys__GrupoD        # nuestra clave (la misma que ApiDncd__ApiKey de la app)
-        sync: false
+      # Opcional: una clave por grupo (ApiKeys__GrupoA, ApiKeys__GrupoB, ApiKeys__GrupoC)
 
   # ── App Blazor: Consulta integrada ──────────────────────────────────
   - type: web

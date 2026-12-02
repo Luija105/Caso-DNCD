@@ -113,7 +113,15 @@ app.MapGet("/", () => swaggerHabilitado
         ? Results.Redirect("/swagger")
         : Results.Ok(new { api = "API DNCD - Grupo D", endpoint = "/api/casos?cedula=", documentacion = "deshabilitada" }))
    .ExcludeFromDescription();
-app.MapGet("/health", () => Results.Ok(new { estado = "ok", hora = DateTime.UtcNow }))
+// /health también indica QUÉ grupos tienen clave cargada (solo los nombres, nunca los valores),
+// para comprobar que las variables ApiKeys__GrupoX del hosting están bien escritas.
+app.MapGet("/health", (IConfiguration configuracion) => Results.Ok(new
+   {
+       estado = "ok",
+       hora = DateTime.UtcNow,
+       clientesConClave = ObtenerClavesValidas(configuracion).Keys.OrderBy(k => k),
+       baseDeDatosConfigurada = !string.IsNullOrWhiteSpace(configuracion["Supabase:Key"])
+   }))
    .ExcludeFromDescription();
 
 // ── CORS ────────────────────────────────────────────────────────────
@@ -158,12 +166,28 @@ app.Use(async (context, next) =>
 
     if (cliente is null)
     {
-        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-        await context.Response.WriteAsJsonAsync(new
+        // Mensaje específico para que quien consume la API sepa qué corregir
+        string error;
+        if (!string.IsNullOrWhiteSpace(apiKey))
         {
-            success = false,
-            error = "API Key inválida o ausente. Incluye el encabezado X-API-Key."
-        });
+            error = "La API Key enviada en X-API-Key no corresponde a ningún grupo autorizado. " +
+                    "Verifique que copió la clave completa, sin espacios ni comillas.";
+        }
+        else
+        {
+            var encabezadosParecidos = new[] { "API_KEY", "ApiKey", "apikey", "api-key", "X_API_KEY", "Authorization" }
+                .Where(h => context.Request.Headers.ContainsKey(h)).ToList();
+            var claveEnUrl = context.Request.Query.Keys.Any(k => k.Contains("key", StringComparison.OrdinalIgnoreCase));
+            error = encabezadosParecidos.Count > 0
+                ? $"Falta la API Key: se recibió el encabezado '{encabezadosParecidos[0]}', pero el nombre correcto es 'X-API-Key'."
+                : claveEnUrl
+                    ? "Falta la API Key: debe enviarse en el encabezado 'X-API-Key', no en la URL."
+                    : "Falta la API Key. Envíela en el encabezado 'X-API-Key'.";
+        }
+
+        app.Logger.LogWarning("Acceso rechazado a {Ruta}: {Motivo}", context.Request.Path, error);
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        await context.Response.WriteAsJsonAsync(new { success = false, error });
         return;
     }
 
@@ -208,7 +232,7 @@ static Dictionary<string, string> ObtenerClavesValidas(IConfiguration configurac
 
     var claveUnica = configuracion["ApiKey"];
     if (!string.IsNullOrWhiteSpace(claveUnica))
-        claves.TryAdd("ClaveUnica", claveUnica.Trim());
+        claves.TryAdd("ClaveGeneral", claveUnica.Trim());
 
     return claves;
 }

@@ -501,10 +501,10 @@ Los demás grupos solo pueden **consultar**: si intentan crear, modificar o elim
 Quién puede escribir se define en `ApiDncdCaso/appsettings.json`:
 
 ```json
-"ClientesConEscritura": [ "GrupoD", "ClaveUnica" ]
+"ClientesConEscritura": [ "GrupoD" ]
 ```
 
-(`ClaveUnica` es la clave única anterior; quítenla de la lista cuando ya no se use.)
+Solo `GrupoD` puede escribir. La clave general (`ApiKey`) es de solo consulta.
 
 #### Crear un caso
 
@@ -721,15 +721,20 @@ la URL pública y el endpoint `GET /api/casos?cedula=`. Nunca en el repositorio 
 - **Agregar otro cliente** (por ejemplo, el docente): añadir otra entrada, como
   `ApiKeys:Docente`. No hay que cambiar código.
 
-#### Compatibilidad con la clave única anterior
+#### Opción simple: una clave general para todos los grupos (la que usamos)
 
-La API también sigue aceptando la clave única `ApiKey` (variable de entorno `ApiKey`), y en el log
-aparece como `ClaveUnica`. Cuando todos los grupos tengan su clave propia, borrarla para que deje de
-funcionar:
+En lugar de una clave por grupo, se puede usar **una sola clave general** para los grupos A, B y C:
 
-```powershell
-dotnet user-secrets remove "ApiKey"
-```
+| Variable (Render) | Para qué | Permisos |
+|---|---|---|
+| `ApiKey` | Clave general que se entrega a **todos** los grupos | Solo consulta (`GET`) |
+| `ApiKeys__GrupoD` | Nuestra clave (la usa la página "Gestión de casos") | Consulta y escritura |
+
+En el registro y en `/health` la clave general aparece como `ClaveGeneral`. Como no está en
+`ClientesConEscritura`, quien la use **no puede crear, modificar ni eliminar** casos (403).
+
+Para pasar a la clave general en Render: borrar `ApiKeys__GrupoA`, `ApiKeys__GrupoB` y
+`ApiKeys__GrupoC`, crear `ApiKey` con una clave generada (paso 1) y **Save Changes**.
 
 En el servidor, eliminar la variable de entorno `ApiKey`.
 
@@ -787,7 +792,7 @@ La API ya está preparada para la mayoría de hostings:
 |---|---|---|
 | `ASPNETCORE_ENVIRONMENT` | `Production` | Recomendada |
 | `Supabase__Key` | Clave **secret** de Supabase (`sb_secret_…`) | Sí |
-| `ApiKeys__GrupoA` / `ApiKeys__GrupoB` / `ApiKeys__GrupoC` | La clave de cada grupo (`dncd_…`) | Sí |
+| `ApiKey` | Clave general para los grupos A, B y C (solo consulta) | Sí (o una por grupo: `ApiKeys__GrupoA`…) |
 | `ApiKeys__GrupoD` | Nuestra clave (la usa la página de gestión de casos) | Sí |
 | `Swagger__Habilitado` | `false` para apagar Swagger | No |
 
@@ -851,7 +856,7 @@ alter table public.configuracion_app enable row level security;
 | Servicio | Variable | Valor |
 |---|---|---|
 | api-dncd-grupo-d | `Supabase__Key` | Clave **secret** de Supabase |
-| api-dncd-grupo-d | `ApiKeys__GrupoA` / `B` / `C` | La clave generada para cada grupo |
+| api-dncd-grupo-d | `ApiKey` | Clave general para los grupos A, B y C (solo consulta) |
 | api-dncd-grupo-d | `ApiKeys__GrupoD` | Nuestra clave |
 | consulta-integrada-dncd | `ApiDncd__BaseUrl` | URL de la API en Render (ver paso 3); al principio puede quedar vacía |
 | consulta-integrada-dncd | `ApiDncd__ApiKey` | **El mismo valor** que `ApiKeys__GrupoD` |
