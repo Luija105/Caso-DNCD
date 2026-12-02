@@ -115,3 +115,7 @@ body { background: #f3f5f8; }
     padding: .75rem 0; margin: 0 -1rem;
 }
 .config-guardar .container-xl { padding: 0 1rem; }
+
+/* Fuente propia: nuestra API (Grupo D) */
+.fuente-dncd { border-left-color: #0f766e; }
+.fuente-dncd .fuente-etiqueta { background: #ddf3ef; color: #0f5e57; }

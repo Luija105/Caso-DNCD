@@ -12,22 +12,65 @@ namespace ConsultaIntegradaDncd.Services;
 /// </summary>
 public class ConsultaIntegradaService
 {
+    /// <summary>Clave de la fuente propia (nuestra API del Grupo D).</summary>
+    public const string ClaveFuentePropia = "Dncd";
+
     private readonly ApiExternaService _apiExterna;
     private readonly IOptionsMonitor<ApisExternasOptions> _opciones;
+    private readonly IConfiguration _configuration;
 
-    public ConsultaIntegradaService(ApiExternaService apiExterna, IOptionsMonitor<ApisExternasOptions> opciones)
+    public ConsultaIntegradaService(ApiExternaService apiExterna, IOptionsMonitor<ApisExternasOptions> opciones,
+                                    IConfiguration configuration)
     {
         _apiExterna = apiExterna;
         _opciones = opciones;
+        _configuration = configuration;
     }
 
-    /// <summary>Todas las fuentes configuradas, ordenadas por grupo (A, B, C).</summary>
+    /// <summary>Las API de los otros grupos (A, B, C), ordenadas por grupo.</summary>
     public IReadOnlyList<KeyValuePair<string, ApiExternaOptions>> TodasLasFuentes =>
         _opciones.CurrentValue.OrderBy(f => f.Value.Grupo).ThenBy(f => f.Key).ToList();
 
-    /// <summary>Fuentes activas: las que se consultan.</summary>
-    public IReadOnlyList<KeyValuePair<string, ApiExternaOptions>> Fuentes =>
-        TodasLasFuentes.Where(f => f.Value.Activa).ToList();
+    /// <summary>
+    /// Fuentes que se consultan: las API activas de los otros grupos y, al final, nuestra
+    /// propia API (Grupo D) para comparar los resultados.
+    /// </summary>
+    public IReadOnlyList<KeyValuePair<string, ApiExternaOptions>> Fuentes
+    {
+        get
+        {
+            var fuentes = TodasLasFuentes.Where(f => f.Value.Activa).ToList();
+            if (FuentePropia() is { } propia) fuentes.Add(propia);
+            return fuentes;
+        }
+    }
+
+    /// <summary>
+    /// Nuestra API como fuente de la consulta. Usa la misma conexión que "Gestión de casos"
+    /// (ApiDncd:BaseUrl y ApiDncd:ApiKey). Se puede ocultar con ApiDncd:MostrarEnConsulta = false.
+    /// </summary>
+    private KeyValuePair<string, ApiExternaOptions>? FuentePropia()
+    {
+        if (!_configuration.GetValue("ApiDncd:MostrarEnConsulta", true)) return null;
+
+        var api = new ApiExternaOptions
+        {
+            Nombre = "Casos DNCD (nuestra API)",
+            Grupo = "D",
+            BaseUrl = _configuration["ApiDncd:BaseUrl"] ?? string.Empty,
+            Endpoint = "/api/casos",
+            ParametroCedula = "cedula",
+            FormatoCedula = "SinGuiones",       // nuestra API acepta cualquier formato
+            HeaderApiKey = "X-API-Key",
+            ApiKey = _configuration["ApiDncd:ApiKey"] ?? string.Empty,
+            TimeoutSegundos = _configuration.GetValue<int?>("ApiDncd:TimeoutSegundos") ?? 10,
+            Reintentos = 1,
+            Activa = true
+        };
+        return api.EstaConfigurada && !string.IsNullOrWhiteSpace(api.ApiKey)
+            ? new KeyValuePair<string, ApiExternaOptions>(ClaveFuentePropia, api)
+            : null;
+    }
 
     public async Task<ResumenConsulta> ConsultarAsync(string cedula, CancellationToken ct = default)
     {

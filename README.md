@@ -96,6 +96,12 @@ esa cédula**, en una tarjeta por grupo (con "Ver detalle" en cada registro). Pa
 datos, la cédula tiene que existir también en las bases de los otros grupos: acuerden con ellos
 cédulas de prueba comunes (sección 8).
 
+Además de los grupos A, B y C, la consulta muestra una **cuarta tarjeta, "Casos DNCD (nuestra
+API)" – Grupo D**, con nuestros propios expedientes de esa cédula, para compararlos con los de los
+demás. Usa la misma conexión que "Gestión de casos" (`ApiDncd:BaseUrl` y `ApiDncd:ApiKey`), así que
+no requiere configuración extra. Se puede ocultar con `ApiDncd:MostrarEnConsulta = false`
+(variable `ApiDncd__MostrarEnConsulta=false`).
+
 ---
 
 ## 4. Configurar las API de los otros grupos
