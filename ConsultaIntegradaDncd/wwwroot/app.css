@@ -59,15 +59,51 @@ h1:focus {
     text-align: start;
 }
 /* ── Consulta Integrada · Grupo D ─────────────────────────────── */
-body { background: #f3f5f8; }
-
-.app-header { background: linear-gradient(90deg, #0b2a4a, #16467a); color: #fff; }
-.app-logo {
-    width: 48px; height: 48px; border-radius: 12px; background: #fff; color: #0b2a4a;
-    display: grid; place-items: center; font-weight: 800; font-size: 1.5rem; flex-shrink: 0;
+/* Paleta tomada del escudo de la DNCD: azul y rojo de la bandera, verde oliva del borde */
+:root {
+    --dncd-azul: #0f2f66;
+    --dncd-azul-2: #1b4a96;
+    --dncd-rojo: #c8102e;
+    --dncd-oliva: #6b7a34;
+    --dncd-dorado: #c9a227;
+    --dncd-fondo: #f2f4f7;
 }
-.app-title { font-size: 1.35rem; margin: 0; font-weight: 700; }
-.app-subtitle { margin: 0; opacity: .8; font-size: .875rem; }
+
+body { background: var(--dncd-fondo); }
+
+a, .btn-link { color: var(--dncd-azul-2); }
+.btn-primary { background-color: var(--dncd-azul); border-color: var(--dncd-azul); }
+.btn-primary:hover, .btn-primary:focus { background-color: var(--dncd-azul-2); border-color: var(--dncd-azul-2); }
+.btn-outline-primary { color: var(--dncd-azul); border-color: var(--dncd-azul); }
+.btn-outline-primary:hover { background-color: var(--dncd-azul); border-color: var(--dncd-azul); }
+
+/* Encabezado con el escudo */
+.app-header { background: linear-gradient(100deg, #0a2350 0%, var(--dncd-azul) 55%, var(--dncd-azul-2) 100%); color: #fff; }
+.app-marca { display: block; flex-shrink: 0; }
+.app-escudo { height: 76px; width: auto; filter: drop-shadow(0 3px 6px rgba(0,0,0,.35)); }
+.app-institucion {
+    margin: 0; font-size: .72rem; letter-spacing: .12em; text-transform: uppercase;
+    color: #f3d878; font-weight: 600;
+}
+.app-title { font-size: 1.45rem; margin: .1rem 0; font-weight: 700; }
+.app-subtitle { margin: 0; opacity: .8; font-size: .82rem; }
+
+/* Franja con los colores del escudo debajo del encabezado */
+.app-franja { display: flex; height: 5px; }
+.app-franja span { flex: 1; }
+.app-franja span:nth-child(1) { background: var(--dncd-rojo); }
+.app-franja span:nth-child(2) { background: #fff; }
+.app-franja span:nth-child(3) { background: var(--dncd-oliva); }
+
+.app-footer { background: #fff; border-top: 1px solid #dfe4ea; color: #5c6773; margin-top: 2rem; }
+
+.card { border-color: #e1e6ed; }
+.card-header { border-bottom-color: #e8ecf1; }
+
+@media (max-width: 640px) {
+    .app-escudo { height: 58px; }
+    .app-title { font-size: 1.2rem; }
+}
 
 .stat { background: #f6f8fb; border-radius: .5rem; padding: .75rem .5rem; border-top: 4px solid #8a97a8; }
 .stat-ok { border-top-color: #198754; }
@@ -100,7 +136,7 @@ body { background: #f3f5f8; }
     color: #dce7f3; text-decoration: none; padding: .4rem .8rem; border-radius: 999px; font-size: .9rem;
 }
 .app-nav a:hover { background: rgba(255,255,255,.12); color: #fff; }
-.app-nav a.active { background: #fff; color: #0b2a4a; font-weight: 600; }
+.app-nav a.active { background: #fff; color: var(--dncd-azul); font-weight: 600; box-shadow: inset 0 -3px 0 var(--dncd-rojo); }
 
 /* Gestión de casos */
 .caso-item { border: 1px solid #e3e8ef; border-left: 5px solid #8a97a8; border-radius: .5rem; padding: .75rem 1rem; background: #fff; }
@@ -119,3 +155,22 @@ body { background: #f3f5f8; }
 /* Fuente propia: nuestra API (Grupo D) */
 .fuente-dncd { border-left-color: #0f766e; }
 .fuente-dncd .fuente-etiqueta { background: #ddf3ef; color: #0f5e57; }
+
+/* Inicio de sesión compartido */
+.inicio-sesion-escudo { height: 34px; width: auto; }
+.estado-badge { background: #fff; border: 1px solid; font-weight: 600; }
+
+/* Portada de la página de inicio */
+.portada {
+    display: flex; align-items: center; gap: 1.75rem; padding: 1.5rem 1.75rem;
+    background: #fff; border: 1px solid #e1e6ed; border-left: 6px solid var(--dncd-oliva); border-radius: .75rem;
+    box-shadow: 0 1px 3px rgba(15,47,102,.06);
+}
+.portada-escudo { height: 132px; width: auto; flex-shrink: 0; filter: drop-shadow(0 4px 8px rgba(15,47,102,.25)); }
+.portada-institucion { margin: 0 0 .25rem; font-size: .75rem; letter-spacing: .1em; text-transform: uppercase; color: var(--dncd-rojo); font-weight: 700; }
+.portada-titulo { font-size: 1.6rem; font-weight: 700; color: var(--dncd-azul); margin: 0 0 .4rem; }
+.portada-texto { color: #4a5563; max-width: 62ch; }
+@media (max-width: 640px) {
+    .portada { flex-direction: column; text-align: center; padding: 1.25rem; }
+    .portada-escudo { height: 104px; }
+}

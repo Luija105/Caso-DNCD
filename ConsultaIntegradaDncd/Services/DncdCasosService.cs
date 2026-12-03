@@ -19,14 +19,18 @@ public class DncdCasosService
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IConfiguration _configuration;
     private readonly ILogger<DncdCasosService> _logger;
+    private readonly AdminSesionService _sesion;
 
     public DncdCasosService(IHttpClientFactory httpClientFactory, IConfiguration configuration,
-                            ILogger<DncdCasosService> logger)
+                            ILogger<DncdCasosService> logger, AdminSesionService sesion)
     {
         _httpClientFactory = httpClientFactory;
         _configuration = configuration;
         _logger = logger;
+        _sesion = sesion;
     }
+
+    private const string MensajeSinSesion = "Debe iniciar sesión para registrar, modificar o eliminar casos.";
 
     private string BaseUrl => (_configuration["ApiDncd:BaseUrl"] ?? string.Empty).TrimEnd('/');
     private string ApiKey => _configuration["ApiDncd:ApiKey"] ?? string.Empty;
@@ -47,16 +51,19 @@ public class DncdCasosService
 
     /// <summary>POST /api/casos → crea el caso; la API asigna el número de expediente.</summary>
     public Task<ResultadoOperacion<CasoDncd>> CrearAsync(NuevoCasoForm caso) =>
+        !_sesion.Autenticado ? Task.FromResult(ResultadoOperacion<CasoDncd>.Fallo(MensajeSinSesion)) :
         EnviarAsync<CasoDncd>(HttpMethod.Post, "/api/casos", caso,
             async r => (await r.Content.ReadFromJsonAsync<RespuestaCreacion>(JsonOpciones))?.Data);
 
     /// <summary>PATCH /api/casos/{id}/estado → Abierto, En proceso o Cerrado.</summary>
     public Task<ResultadoOperacion<CasoDncd>> CambiarEstadoAsync(int id, string estado) =>
+        !_sesion.Autenticado ? Task.FromResult(ResultadoOperacion<CasoDncd>.Fallo(MensajeSinSesion)) :
         EnviarAsync<CasoDncd>(HttpMethod.Patch, $"/api/casos/{id}/estado", new { estado },
             async r => (await r.Content.ReadFromJsonAsync<RespuestaCreacion>(JsonOpciones))?.Data);
 
     /// <summary>DELETE /api/casos/{id}.</summary>
     public Task<ResultadoOperacion<bool>> EliminarAsync(int id) =>
+        !_sesion.Autenticado ? Task.FromResult(ResultadoOperacion<bool>.Fallo(MensajeSinSesion)) :
         EnviarAsync<bool>(HttpMethod.Delete, $"/api/casos/{id}", null, _ => Task.FromResult(true));
 
     // ── Envío común: X-API-Key, manejo de códigos HTTP y excepciones ──

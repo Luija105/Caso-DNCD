@@ -2,12 +2,22 @@
 @using ConsultaIntegradaDncd.Models
 @using ConsultaIntegradaDncd.Services
 @inject DncdCasosService CasosService
+@inject AdminSesionService Admin
 
 <PageTitle>Casos DNCD · Grupo D</PageTitle>
 
 <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2 mb-3">
-    <h2 class="h4 mb-0">Gestión de casos DNCD</h2>
-    <span class="text-muted small">Administra los expedientes de nuestra API (Grupo D)</span>
+    <div>
+        <h2 class="h4 mb-0">Gestión de casos DNCD</h2>
+        <span class="text-muted small">Expedientes de nuestra API (Grupo D). Buscar es libre; registrar, cambiar estado y eliminar requieren iniciar sesión.</span>
+    </div>
+    @if (Admin.Autenticado)
+    {
+        <div class="d-flex align-items-center gap-2">
+            <span class="small text-muted">Sesión: @Admin.Email</span>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="Admin.CerrarSesion">Cerrar sesión</button>
+        </div>
+    }
 </div>
 
 @if (!CasosService.EstaConfigurada)
@@ -30,6 +40,14 @@
                 }
             </div>
             <div class="card-body">
+                @if (!Admin.Autenticado)
+                {
+                    <InicioSesion Id="casos" Titulo="Inicie sesión para registrar casos"
+                                  Descripcion="Solo los usuarios registrados en nuestro Supabase pueden registrar, modificar o eliminar expedientes."
+                                  OnIniciada="CargarSiguienteExpedienteAsync" />
+                }
+                else
+                {
                 <EditForm Model="nuevoCaso" OnValidSubmit="CrearAsync" FormName="nuevo-caso">
                     <DataAnnotationsValidator />
 
@@ -89,6 +107,7 @@
                         }
                     </div>
                 }
+                }
             </div>
         </section>
     </div>
@@ -145,6 +164,12 @@
                                                 @caso.NombreCiudadano · <span class="font-monospace">@caso.DocumentoIdentidad</span> · @caso.Fecha
                                             </div>
                                         </div>
+                                        @if (!Admin.Autenticado)
+                                        {
+                                            <span class="badge estado-badge estado-@ClaseEstado(caso.Estado)">@caso.Estado</span>
+                                        }
+                                        else
+                                        {
                                         <select @key="(caso.Id, versionEstados)"
                                                 class="form-select form-select-sm w-auto estado-@ClaseEstado(caso.Estado)"
                                                 aria-label="Estado del caso @caso.NumeroExpediente"
@@ -155,8 +180,11 @@
                                                 <option value="@estado">@estado</option>
                                             }
                                         </select>
+                                        }
                                     </div>
                                     <p class="mb-2 mt-2">@caso.Descripcion</p>
+                                    @if (Admin.Autenticado)
+                                    {
                                     <div class="d-flex justify-content-end gap-2">
                                         @if (idConfirmarEliminar == caso.Id)
                                         {
@@ -172,6 +200,7 @@
                                                     @onclick="() => idConfirmarEliminar = caso.Id">Eliminar</button>
                                         }
                                     </div>
+                                    }
                                 </article>
                             }
                         </div>

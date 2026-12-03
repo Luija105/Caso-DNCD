@@ -2,25 +2,32 @@
 
 <header class="app-header">
     <div class="container-xl d-flex flex-wrap align-items-center gap-3 py-3">
-        <div class="app-logo" aria-hidden="true">D</div>
+        <a href="" class="app-marca" aria-label="Inicio: Consulta integrada">
+            <img src="img/dncd-logo.png" alt="Escudo de la Dirección Nacional de Control de Drogas" class="app-escudo" />
+        </a>
         <div class="me-auto">
+            <p class="app-institucion">Dirección Nacional de Control de Drogas</p>
             <h1 class="app-title">Sistema de Consulta Integrada</h1>
-            <p class="app-subtitle">Grupo D · Casos DNCD — Lenguaje de Programación (proyecto académico, datos ficticios)</p>
+            <p class="app-subtitle">Grupo D · Lenguaje de Programación — proyecto académico con datos ficticios</p>
         </div>
         <nav class="app-nav" aria-label="Secciones">
             <NavLink href="" Match="NavLinkMatch.All">Consulta integrada</NavLink>
-            <NavLink href="casos">Gestión de casos DNCD</NavLink>
+            <NavLink href="casos">Gestión de casos</NavLink>
             <NavLink href="configuracion">Configuración de APIs</NavLink>
         </nav>
     </div>
+    <div class="app-franja" aria-hidden="true"><span></span><span></span><span></span></div>
 </header>
 
 <main class="container-xl py-4">
     @Body
 </main>
 
-<footer class="container-xl py-3 text-muted small">
-    Trabajo final – Integración de API REST con C# y Blazor. No es un buró de crédito real.
+<footer class="app-footer">
+    <div class="container-xl d-flex flex-wrap justify-content-between gap-2 py-3 small">
+        <span>Trabajo final – Integración de API REST con C# y Blazor · Grupo D</span>
+        <span>Proyecto académico. No es un sistema oficial ni un buró de crédito real.</span>
+    </div>
 </footer>
 
 <div id="blazor-error-ui" data-nosnippet>

@@ -23,42 +23,13 @@
     }
 </div>
 
-@if (!Admin.Configurado)
-{
-    <div class="alert alert-warning">
-        <strong>La configuración está bloqueada.</strong> Falta configurar Supabase en
-        <code>ConsultaIntegradaDncd/appsettings.json</code> (<code>Supabase:Url</code> y <code>Supabase:PublishableKey</code>).
-        Ver README, sección 4.0.
-    </div>
-}
-else if (!Admin.Autenticado)
+@if (!Admin.Autenticado)
 {
     <section class="card shadow-sm config-login">
         <div class="card-body">
-            <h3 class="h6">Iniciar sesión</h3>
-            <p class="small text-muted">
-                Inicie sesión con su usuario registrado en Supabase para ver y modificar las API Keys de los otros grupos.
-                @if (Admin.RolRequerido is not null)
-                {
-                    <span>Se requiere el rol <strong>@Admin.RolRequerido</strong>.</span>
-                }
-            </p>
-            <form @onsubmit="IniciarSesionAsync" @onsubmit:preventDefault>
-                <label for="email-admin" class="form-label">Correo</label>
-                <input id="email-admin" type="email" class="form-control mb-3" autocomplete="username"
-                       @bind="emailAdmin" @bind:event="oninput" disabled="@(Admin.Bloqueado || entrando)" />
-                <label for="clave-admin" class="form-label">Contraseña</label>
-                <input id="clave-admin" type="password" class="form-control @(errorLogin is null ? "" : "is-invalid")"
-                       autocomplete="current-password" @bind="claveAdmin" @bind:event="oninput" disabled="@(Admin.Bloqueado || entrando)" />
-                @if (errorLogin is not null)
-                {
-                    <div class="invalid-feedback">@errorLogin</div>
-                }
-                <button type="submit" class="btn btn-primary w-100 mt-3" disabled="@(Admin.Bloqueado || entrando || !RendererInfo.IsInteractive)">
-                    @if (entrando) { <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span> }
-                    Entrar
-                </button>
-            </form>
+            <InicioSesion Id="config"
+                          Descripcion="Inicie sesión con su usuario registrado en Supabase para ver y modificar las API Keys de los otros grupos."
+                          OnIniciada="Cargar" />
         </div>
     </section>
 }
@@ -209,11 +180,6 @@ else
 }
 
 @code {
-    private string? emailAdmin;
-    private string? claveAdmin;
-    private string? errorLogin;
-    private bool entrando;
-
     private Dictionary<string, ApiExternaOptions> editables = new();
     private Dictionary<string, EstadoEdicion> estadosEdicion = new();
     private string cedulaPrueba = "001-1234567-8";
@@ -230,22 +196,6 @@ else
     }
 
     protected override void OnInitialized() => Cargar();
-
-    // Inicia sesión con Supabase Auth y exige el rol de administrador
-    private async Task IniciarSesionAsync()
-    {
-        entrando = true;
-        try
-        {
-            errorLogin = await Admin.IniciarSesionAsync(emailAdmin, claveAdmin);
-            if (errorLogin is null) Cargar();
-        }
-        finally
-        {
-            claveAdmin = null;
-            entrando = false;
-        }
-    }
 
     // Copia editable de la configuración actual
     private void Cargar()

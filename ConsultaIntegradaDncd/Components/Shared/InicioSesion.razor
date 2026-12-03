@@ -1,0 +1,72 @@
+@using ConsultaIntegradaDncd.Services
+@inject AdminSesionService Admin
+
+@* Inicio de sesión con un usuario de Supabase. Lo usan "Configuración de APIs" y "Gestión de casos".
+   La sesión es la misma en toda la aplicación: si entra en una página, ya queda dentro en la otra. *@
+
+@if (!Admin.Configurado)
+{
+    <div class="alert alert-warning mb-0">
+        <strong>Acceso no disponible.</strong> Falta configurar Supabase en
+        <code>appsettings.json</code> (<code>Supabase:Url</code> y <code>Supabase:PublishableKey</code>).
+    </div>
+}
+else
+{
+    <div class="inicio-sesion">
+        <div class="d-flex align-items-center gap-2 mb-2">
+            <img src="img/dncd-logo.png" alt="" class="inicio-sesion-escudo" />
+            <h3 class="h6 mb-0">@Titulo</h3>
+        </div>
+        <p class="small text-muted">
+            @Descripcion
+            @if (Admin.RolRequerido is not null)
+            {
+                <span> Se requiere el rol <strong>@Admin.RolRequerido</strong>.</span>
+            }
+        </p>
+        <form @onsubmit="EntrarAsync" @onsubmit:preventDefault>
+            <label for="@($"email-{Id}")" class="form-label">Correo</label>
+            <input id="@($"email-{Id}")" type="email" class="form-control mb-3" autocomplete="username"
+                   @bind="email" @bind:event="oninput" disabled="@(Admin.Bloqueado || entrando)" />
+            <label for="@($"clave-{Id}")" class="form-label">Contraseña</label>
+            <input id="@($"clave-{Id}")" type="password" class="form-control @(error is null ? "" : "is-invalid")"
+                   autocomplete="current-password" @bind="clave" @bind:event="oninput" disabled="@(Admin.Bloqueado || entrando)" />
+            @if (error is not null)
+            {
+                <div class="invalid-feedback">@error</div>
+            }
+            <button type="submit" class="btn btn-primary w-100 mt-3" disabled="@(Admin.Bloqueado || entrando || !RendererInfo.IsInteractive)">
+                @if (entrando) { <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span> }
+                Iniciar sesión
+            </button>
+        </form>
+    </div>
+}
+
+@code {
+    [Parameter] public string Titulo { get; set; } = "Iniciar sesión";
+    [Parameter] public string Descripcion { get; set; } = "Inicie sesión con su usuario registrado en Supabase.";
+    [Parameter] public string Id { get; set; } = "login";
+    [Parameter] public EventCallback OnIniciada { get; set; }
+
+    private string? email;
+    private string? clave;
+    private string? error;
+    private bool entrando;
+
+    private async Task EntrarAsync()
+    {
+        entrando = true;
+        try
+        {
+            error = await Admin.IniciarSesionAsync(email, clave);
+            if (error is null) await OnIniciada.InvokeAsync();
+        }
+        finally
+        {
+            clave = null;     // la contraseña nunca queda guardada en el formulario
+            entrando = false;
+        }
+    }
+}

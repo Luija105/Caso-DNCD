@@ -7,6 +7,22 @@
 
 <PageTitle>Consulta Integrada · Grupo D</PageTitle>
 
+@* ── Portada ── *@
+@if (resumen is null && !consultando)
+{
+    <section class="portada mb-4">
+        <img src="img/dncd-logo.png" alt="Escudo de la Dirección Nacional de Control de Drogas" class="portada-escudo" />
+        <div>
+            <p class="portada-institucion">República Dominicana · Dirección Nacional de Control de Drogas</p>
+            <h2 class="portada-titulo">Consulta integrada por cédula</h2>
+            <p class="portada-texto mb-0">
+                Escriba una cédula y el sistema consultará al mismo tiempo los registros bancarios, policiales,
+                judiciales y los casos DNCD asociados a esa persona, mostrando cada fuente por separado.
+            </p>
+        </div>
+    </section>
+}
+
 @* ── RF-01: Pantalla de consulta ── *@
 <section class="card shadow-sm mb-4">
     <div class="card-body">
